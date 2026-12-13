@@ -7,10 +7,10 @@ OutFile "..\dist\OpenGateGuild-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\OpenGateGuild"
 RequestExecutionLevel user
 InstallDirRegKey HKCU "Software\OpenGateGuild" "InstallDir"
-VIProductVersion "1.1.0.0"
+VIProductVersion "1.1.1.0"
 VIAddVersionKey "ProductName" "Open Gate Guild"
 VIAddVersionKey "FileDescription" "Open Gate Guild installer"
-VIAddVersionKey "FileVersion" "1.1.0"
+VIAddVersionKey "FileVersion" "1.1.1"
 SetCompressor /SOLID lzma
 !define MUI_ICON "emblem.ico"
 !define MUI_UNICON "emblem.ico"
@@ -34,6 +34,10 @@ Section "Install"
   File "..\dist\${EXE}"
   File "..\dist\OpenGateGuild-Server.exe"
   File "emblem.ico"
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\public"
+  File /r "..\dist\app"
+  File /r "..\dist\public"
   File "..\CREDITS.md"
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\emblem.ico"
@@ -52,6 +56,8 @@ Section "Uninstall"
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\OpenGateGuild-Server.exe"
   Delete "$INSTDIR\emblem.ico"
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\public"
   Delete "$INSTDIR\CREDITS.md"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
@@ -66,5 +72,5 @@ SectionEnd
 ; After a silent update, start the Inn again without opening a second window.
 Function .onInstSuccess
   IfSilent 0 +2
-  ExecShell "open" "$INSTDIR\OpenGateGuild-Server.exe" "--no-open" SW_HIDE
+  ExecShell "open" "$INSTDIR\OpenGateGuild-Server.exe" '"$INSTDIR\app\boot.cjs" --no-open' SW_HIDE
 FunctionEnd

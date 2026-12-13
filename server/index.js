@@ -18,7 +18,7 @@ const APP_ID = 'open-gate-guild';
 const KEY = ownerKey();
 const noOpen = process.argv.includes('--no-open');
 
-if (process.pkg) {
+if (process.pkg || process.env.OGG_PACKAGED) {
   const out = fs.createWriteStream(path.join(DATA_DIR, 'inn.log'), { flags: 'a' });
   console.log = console.error = (...a) => out.write(new Date().toISOString() + ' ' + a.join(' ') + '\n');
   process.on('uncaughtException', (e) => console.error('Crash:', e.stack || e));

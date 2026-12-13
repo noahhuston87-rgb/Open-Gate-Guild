@@ -8,8 +8,10 @@ fs.mkdirSync('dist/app', { recursive: true });
 const version = JSON.parse(fs.readFileSync('package.json')).version;
 await build({ entryPoints: ['server/index.js'], bundle: true, platform: 'node', target: 'node22', format: 'cjs', outfile: 'dist/app/server.cjs', logLevel: 'error', define: { 'process.env.OGG_VERSION': JSON.stringify(version) } });
 fs.cpSync('public', 'dist/public', { recursive: true });
-fs.writeFileSync('dist/package.json', JSON.stringify({ name: 'open-gate-guild', version: JSON.parse(fs.readFileSync('package.json')).version, bin: 'app/server.cjs', pkg: { assets: ['public/**/*'] } }));
-execSync('npx pkg dist/package.json --targets node22-win-x64 --output dist/OpenGateGuild-Server.exe --compress GZip', { stdio: 'inherit' });
+fs.copyFileSync('server/boot.cjs', 'dist/app/boot.cjs');
+// Official Node for Windows (from the node-win-x64 npm package), renamed so Task Manager shows the app name.
+const nodeExe = process.env.NODE_WIN_EXE || '/tmp/nw/package/bin/node.exe';
+fs.copyFileSync(nodeExe, 'dist/OpenGateGuild-Server.exe');
 // The server stays an untouched console program. A tiny windowless launcher starts it hidden.
 const sub = (f, a, b) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(a, b));
 for (const f of ['build/launcher.nsi', 'build/installer.nsi']) {
