@@ -8,6 +8,7 @@ import { dispatch, newPlayer, addPlayerToken, log } from './actions.js';
 import { tick, setPortraits } from './sim.js';
 import { startTunnel, stopTunnel } from './tunnel.js';
 import { openAppWindow } from './launcher.js';
+import { VERSION, checkForUpdate, installUpdate } from './updater.js';
 
 // Works both as ESM (npm start) and inside the bundled Windows exe (CommonJS).
 const HERE = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,7 @@ if (process.pkg) {
 }
 
 let state = loadState();
+state.update = { current: VERSION, status: 'idle' };
 try { setPortraits(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'portraits', 'manifest.json'), 'utf8'))); } catch { console.log('No portrait library found'); }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
@@ -87,6 +89,15 @@ wss.on('connection', (ws, req) => {
       startTunnel(PORT, (inv) => { state.invite = inv; broadcast(); });
       return;
     }
+    if (msg.action === 'update.check' && ctx.role === 'owner') { runCheck(true); return; }
+    if (msg.action === 'update.install' && ctx.role === 'owner') {
+      if (!state.update.available) return;
+      state.update.status = 'downloading'; state.update.progress = 0; broadcast();
+      installUpdate(state.update, (p) => { state.update.progress = p; broadcast(); })
+        .then(() => { state.update.status = 'installing'; broadcast(); log(state, `Updating to version ${state.update.latest}. The Inn will reopen in a moment.`, 'info'); scheduleSave(state); setTimeout(() => process.exit(0), 3000); })
+        .catch((e) => { state.update.status = 'error'; state.update.error = String(e.message || e); broadcast(); });
+      return;
+    }
     if (msg.action === 'invite.stop' && ctx.role === 'owner') { stopTunnel(); state.invite = { status: 'off', url: null }; broadcast(); return; }
     const out = dispatch(state, msg.action, msg.data, ctx);
     if (out.reset) { state = freshState(); log(state, 'The Inn is rebuilt from scratch.', 'info'); }
@@ -96,6 +107,16 @@ wss.on('connection', (ws, req) => {
   });
   ws.on('close', () => { clients.delete(ws); });
 });
+
+// Update checks: shortly after start, then every 6 hours.
+async function runCheck(manual) {
+  state.update.status = 'checking'; if (manual) broadcast();
+  try { Object.assign(state.update, await checkForUpdate(), { status: 'idle', checkedAt: Date.now(), error: null }); }
+  catch (e) { Object.assign(state.update, { status: manual ? 'error' : 'idle', error: 'Could not reach GitHub to check for updates.' }); }
+  broadcast();
+}
+setTimeout(() => runCheck(false), 5000);
+setInterval(() => runCheck(false), 6 * 3600 * 1000);
 
 // Simulation loop
 let last = Date.now();
@@ -108,7 +129,7 @@ setInterval(() => {
 
 function start() {
   server.listen(PORT, '127.0.0.1', () => {
-    console.log(`Open Gate Guild is open at http://localhost:${PORT}/?key=${KEY}`);
+    console.log(`Open Gate Guild ${VERSION} is open at http://localhost:${PORT}/?key=${KEY}`);
     if (!noOpen) openAppWindow(`http://localhost:${PORT}/?key=${KEY}`);
   });
 }

@@ -6,6 +6,11 @@ Name "${APPNAME}"
 OutFile "..\dist\OpenGateGuild-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\OpenGateGuild"
 RequestExecutionLevel user
+InstallDirRegKey HKCU "Software\OpenGateGuild" "InstallDir"
+VIProductVersion "1.1.0.0"
+VIAddVersionKey "ProductName" "Open Gate Guild"
+VIAddVersionKey "FileDescription" "Open Gate Guild installer"
+VIAddVersionKey "FileVersion" "1.1.0"
 SetCompressor /SOLID lzma
 !define MUI_ICON "emblem.ico"
 !define MUI_UNICON "emblem.ico"
@@ -23,9 +28,11 @@ SetCompressor /SOLID lzma
 
 Section "Install"
   ; close a running copy so files can be replaced
-  nsExec::Exec 'taskkill /IM ${EXE} /F'
+  nsExec::Exec 'taskkill /IM OpenGateGuild-Server.exe /F'
+  Sleep 800
   SetOutPath "$INSTDIR"
   File "..\dist\${EXE}"
+  File "..\dist\OpenGateGuild-Server.exe"
   File "emblem.ico"
   File "..\CREDITS.md"
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
@@ -33,6 +40,7 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\emblem.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\OpenGateGuild" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenGateGuild" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenGateGuild" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenGateGuild" "DisplayIcon" "$INSTDIR\emblem.ico"
@@ -40,8 +48,9 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
-  nsExec::Exec 'taskkill /IM ${EXE} /F'
+  nsExec::Exec 'taskkill /IM OpenGateGuild-Server.exe /F'
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\OpenGateGuild-Server.exe"
   Delete "$INSTDIR\emblem.ico"
   Delete "$INSTDIR\CREDITS.md"
   Delete "$INSTDIR\Uninstall.exe"
@@ -51,4 +60,11 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\${APPNAME}"
   Delete "$DESKTOP\${APPNAME}.lnk"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenGateGuild"
+  DeleteRegKey HKCU "Software\OpenGateGuild"
 SectionEnd
+
+; After a silent update, start the Inn again without opening a second window.
+Function .onInstSuccess
+  IfSilent 0 +2
+  ExecShell "open" "$INSTDIR\OpenGateGuild-Server.exe" "--no-open" SW_HIDE
+FunctionEnd
