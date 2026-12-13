@@ -306,7 +306,7 @@ function innHTML() {
   <div class="row" style="margin-top:6px"><label>Con mod<input type="number" data-inn="conMod" value="${S.inn.conMod}"></label><label>Class level<input type="number" data-inn="classLevel" value="${S.inn.classLevel}"></label><label>Prof. bonus<input type="number" data-inn="pb" value="${S.inn.pb}"></label></div>
   <p class="muted">Ward DC = Con modifier + level in one class + proficiency bonus.</p>
   ${(() => { const tk = S.tokens.find((t) => t.owner === 'owner'); return tk ? `<h3>Your token</h3><div class="row"><span style="flex:none">${tk.image ? `<img src="${tk.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Portrait for ${esc(tk.name)}<input type="file" accept="image/*" data-portrait="${tk.id}"></label></div>` : ''; })()}
-  <h3>App</h3><p class="muted">Guest portraits: Lemur's Fantasy Portraits by Jon Aspeheim and 100 Human, Elf and Dwarf Faces by GatlingArt, all CC BY 4.0. Races without a drawing get a portrait painted by the app.</p><div class="row"><button class="btn small" data-act="quit">Close the Inn app</button><button class="btn small danger" data-act="reset">Rebuild from scratch</button></div>` : ''}`;
+  <h3>App</h3><p class="muted">Guest portraits: <a href="https://jonaspeheim.itch.io/lemurs-portraits" target="_blank" rel="noopener">Lemur's Fantasy Portraits</a> by Jon Aspeheim and 100 Human, Elf and Dwarf Faces by <a href="https://gatlingart.itch.io/" target="_blank" rel="noopener">GatlingArt</a>, all <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to ink and resized. Races without a drawing get a portrait drawn by the app.</p><div class="row"><button class="btn small" data-act="quit">Close the Inn app</button><button class="btn small danger" data-act="reset">Rebuild from scratch</button></div>` : ''}`;
 }
 
 function hearthHTML() {
@@ -443,6 +443,7 @@ function menuHTML() {
       <button class="btn small" data-act="order" data-kind="bottle" data-i="${d.rank}" ${d.rank > max ? 'disabled' : ''}>${R.money(d.bottle)}</button></div>`).join('')}
     <h3>Rooms for the night</h3>
     ${R.ROOM_RATES.map((r, i) => `<div class="dish"><span>${r.name}</span><span class="price">${R.money(r.cp)}</span><button class="btn small" data-act="order" data-kind="room" data-i="${i}">Book</button></div>`).join('')}
+    <p class="sub" style="margin-top:26px;font-size:14px">Guest portraits by <a href="https://jonaspeheim.itch.io/lemurs-portraits" target="_blank" rel="noopener">Jon Aspeheim</a> and <a href="https://gatlingart.itch.io/" target="_blank" rel="noopener">GatlingArt</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to ink and resized.</p>
   </div></div>`;
 }
 

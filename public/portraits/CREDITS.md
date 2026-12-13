@@ -1,9 +1,26 @@
-# Portrait credits
+# Credits
 
-All portraits are hand-drawn and used under the Creative Commons Attribution 4.0 license
-(https://creativecommons.org/licenses/by/4.0/). They were converted to ink-on-transparent and resized.
+## Guest portraits
 
-- **Lemur's Fantasy Portraits** by Jon Aspeheim (jonaspeheim) — https://jonaspeheim.itch.io/lemurs-portraits — files `lemur-*`
-- **100 Human Faces (100 Medieval RPG Faces)** by GatlingArt — https://gatlingart.itch.io/100rpgfaces — files `gatling-*`
-- **100 Elf Faces** by GatlingArt — https://gatlingart.itch.io/100elffaces — files `gatling-elf-*`
-- **100 Dwarf Faces** by GatlingArt — files `gatling-dwarf-*`
+All guest portraits are hand-drawn (no generative AI) and used under the
+[Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+Changes made: converted to ink on a transparent background and resized to 192 × 192 pixels.
+
+| Pack | Artist | Source | Files in `public/portraits` |
+| --- | --- | --- | --- |
+| Lemur's Fantasy Portraits | Jon Aspeheim (jonaspeheim) | https://jonaspeheim.itch.io/lemurs-portraits | `lemur-*` |
+| 100 Human Faces (100 Medieval RPG Faces) | GatlingArt (@GatlingArt) | https://gatlingart.itch.io/100rpgfaces | `gatling-*.png` in `human/` |
+| 100 Elf Faces | GatlingArt (@GatlingArt) | https://gatlingart.itch.io/100elffaces | `gatling-elf-*` |
+| 100 Dwarf Faces | GatlingArt (@GatlingArt) | https://gatlingart.itch.io/ | `gatling-dwarf-*` |
+
+## Fonts
+
+- **Cinzel** by Natanael Gama, SIL Open Font License 1.1
+- **Alegreya** by Juan Pablo del Peral (Huerta Tipográfica), SIL Open Font License 1.1
+
+License texts are in `public/fonts/`.
+
+## Software
+
+- [ws](https://github.com/websockets/ws) (MIT)
+- Invite links use [cloudflared](https://github.com/cloudflare/cloudflared) (Apache 2.0), downloaded on first use.

@@ -6,7 +6,7 @@ The Inn runs on your PC and opens in its own Brave app window. Friends join from
 
 ## Install (Windows)
 
-1. Download `OpenGateGuild-Setup.exe` and run it. No admin rights needed.
+1. Download [`OpenGateGuild-Setup.exe`](https://github.com/noahhuston87-rgb/open-gate-guild/raw/main/downloads/OpenGateGuild-Setup.exe) and run it. No admin rights needed.
 2. Open **Open Gate Guild** from the Start menu or desktop.
 3. Click **Invite players** and send the link to your friends. They pick a name and walk in.
 
@@ -33,6 +33,9 @@ Build the Windows installer (needs `makensis`): `node build/build-win.mjs`
 
 ## Credits
 
-Guest portraits are hand-drawn and used under CC BY 4.0. See `public/portraits/CREDITS.md`:
-Lemur's Fantasy Portraits by Jon Aspeheim, and 100 Human, Elf and Dwarf Faces by GatlingArt.
-Fonts: Cinzel and Alegreya (SIL Open Font License).
+Guest portraits are hand-drawn (no AI) and used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to ink and resized:
+
+- [Lemur's Fantasy Portraits](https://jonaspeheim.itch.io/lemurs-portraits) by Jon Aspeheim
+- [100 Human Faces](https://gatlingart.itch.io/100rpgfaces), [100 Elf Faces](https://gatlingart.itch.io/100elffaces) and 100 Dwarf Faces by [GatlingArt](https://gatlingart.itch.io/)
+
+Fonts: Cinzel and Alegreya (SIL Open Font License). Full details in [CREDITS.md](CREDITS.md).
