@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="m" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4f8fb"/><stop offset=".3" stop-color="#8d9cad"/><stop offset=".55" stop-color="#e6edf4"/><stop offset=".8" stop-color="#718096"/><stop offset="1" stop-color="#eef3f8"/>
+    </linearGradient>
+    <radialGradient id="f" cx=".5" cy=".75" r=".6"><stop offset="0" stop-color="#ffe3a8"/><stop offset=".45" stop-color="#e8913c"/><stop offset="1" stop-color="#8a3510"/></radialGradient>
+  </defs>
+  <!-- dragon wings -->
+  <path d="M50 30 C36 18 18 14 4 20 C14 24 18 30 18 30 C10 31 6 36 5 42 C13 38 20 40 22 42 C16 46 15 52 16 57 C22 50 29 50 31 50 Z" fill="url(#m)" stroke="#1a1009" stroke-width="1.5"/>
+  <path d="M50 30 C64 18 82 14 96 20 C86 24 82 30 82 30 C90 31 94 36 95 42 C87 38 80 40 78 42 C84 46 85 52 84 57 C78 50 71 50 69 50 Z" fill="url(#m)" stroke="#1a1009" stroke-width="1.5"/>
+  <!-- gate arch -->
+  <path d="M28 92 V52 A22 22 0 0 1 72 52 V92 Z" fill="#2a1a0e" stroke="url(#m)" stroke-width="5"/>
+  <path d="M36 92 V55 A14 14 0 0 1 64 55 V92" fill="none" stroke="#5c3d22" stroke-width="2"/>
+  <!-- open doors -->
+  <path d="M36 92 V58 L30 61 V90 Z" fill="#4a2e18" stroke="#1a1009" stroke-width="1"/>
+  <path d="M64 92 V58 L70 61 V90 Z" fill="#4a2e18" stroke="#1a1009" stroke-width="1"/>
+  <!-- hearth flame -->
+  <path d="M50 88 C38 84 40 72 46 66 C46 72 49 73 50 70 C50 64 54 60 53 54 C60 60 64 70 60 80 C58 85 54 88 50 88 Z" fill="url(#f)"/>
+  <!-- keystone -->
+  <path d="M45 28 H55 L53 36 H47 Z" fill="url(#m)" stroke="#1a1009" stroke-width="1"/>
+</svg>

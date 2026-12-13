@@ -1,0 +1,463 @@
+import * as R from './rules.js';
+import { InnMap } from './map.js';
+import { REGIONS, DISTRICTS } from './regions.js';
+import { portrait, fileToPortrait } from './portrait.js';
+const faceURL = new Map();
+const face = (look) => { if (!faceURL.has(look.seed)) faceURL.set(look.seed, portrait(look, 96).toDataURL()); return faceURL.get(look.seed); };
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+const EMBLEM = await fetch('/img/emblem.svg').then((r) => r.text()).catch(() => '');
+
+const ui = { view: 'map', drawer: 'inn', selectedRoom: null, invite: false, facKind: 'basic' };
+let S = null, role = 'player', playerId = null, ws = null, map = null, msgId = 0;
+const waiting = new Map();
+
+// ---------- Connection ----------
+const params = new URLSearchParams(location.search);
+if (params.get('key')) { localStorage.setItem('ogg_key', params.get('key')); history.replaceState(null, '', '/'); }
+const key = localStorage.getItem('ogg_key');
+
+function connect(name) {
+  const q = new URLSearchParams();
+  if (key) q.set('key', key);
+  else if (localStorage.getItem('ogg_pid')) q.set('pid', localStorage.getItem('ogg_pid'));
+  if (name) q.set('name', name);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?${q}`);
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'needName') { localStorage.removeItem('ogg_pid'); return showGate(m.innName); }
+    if (m.type === 'hello') { role = m.role; playerId = m.playerId; if (playerId) localStorage.setItem('ogg_pid', playerId); S = m.state; boot(); }
+    if (m.type === 'state') { S = m.state; render(); }
+    if (m.type === 'error') { toast(m.error, true); waiting.get(m.id)?.(null); waiting.delete(m.id); }
+    if (m.type === 'ok') { waiting.get(m.id)?.(m.result || {}); waiting.delete(m.id); }
+  };
+  ws.onclose = () => { if (S) setTimeout(() => connect(), 1500); };
+}
+function send(action, data = {}) {
+  const id = ++msgId;
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'action', action, data, id }));
+  return new Promise((res) => waiting.set(id, res));
+}
+
+function showGate(innName = 'The Hearthbound Inn') {
+  const el = document.createElement('div'); el.className = 'gate';
+  el.innerHTML = `<form class="gate-card parchment">${EMBLEM}<h1>${esc(innName)}</h1>
+    <p>The Open Gate stands wide. Tell the innkeeper your name.</p>
+    <input type="text" name="n" placeholder="Your character's name" maxlength="32" required autofocus>
+    <p></p><button class="btn mithril" type="submit">Step inside</button></form>`;
+  document.body.append(el);
+  el.querySelector('form').onsubmit = (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; el.remove(); connect(n); };
+}
+
+let toastTimer;
+function toast(text, err) {
+  let t = $('.toast'); if (!t) { t = document.createElement('div'); document.body.append(t); }
+  t.className = 'toast ' + (err ? 'err' : 'ok'); t.textContent = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3500);
+}
+
+// ---------- Helpers ----------
+const owner = () => role === 'owner';
+const tierN = () => R.computeTier(S.inn);
+const tier = () => R.tierInfo(tierN());
+const clockText = () => { const m = Math.floor(S.clock.minute); return `Day ${S.clock.day}, ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const usedUnits = () => S.rooms.filter(R.countsTowardCap).reduce((a, r) => a + R.roomUnits(r), 0);
+const usedSlots = () => S.rooms.filter((r) => r.facility?.kind === 'advanced').length;
+const pct = (a, b) => Math.max(0, Math.min(100, (a / Math.max(1, b)) * 100));
+
+// ---------- Layout ----------
+function boot() {
+  $('#app').innerHTML = `
+  <div class="app">
+    <header class="beam wood">
+      <div class="sign">${EMBLEM}<div><h1 id="innName"></h1><small id="innSub"></small></div></div>
+      <div class="spacer"></div>
+      <div class="plaque hide-sm"><b id="clock"></b><span>Inn time</span></div>
+      <div class="plaque"><b id="tierP"></b><span>Tier</span></div>
+      <div class="plaque ember"><b id="embersP"></b><span>Embers</span></div>
+      <div class="plaque"><b id="coinP"></b><span>Coin purse</span></div>
+      <button class="open-sign" id="openSign"></button>
+      ${owner() ? '<button class="btn mithril" id="inviteBtn">Invite players</button>' : ''}
+      <div class="who" id="who"></div>
+    </header>
+    <div class="scales"></div>
+    <div class="main">
+      <nav class="rail wood" aria-label="Views and floors">
+        <div><h2>Views</h2><div class="tabs-v" id="views"></div></div>
+        <div id="floorsBox"><h2>Waydoors</h2><div id="floors"></div></div>
+      </nav>
+      <section class="stage">
+        <div class="frame mithril-frame wood">
+          <div class="scales top"></div><div class="scales bottom"></div>
+          <div class="frame-inner" id="frameInner">
+            <canvas class="map" id="map" aria-label="Parchment map of the Inn"></canvas>
+            <div class="map-tools" id="mapTools"></div>
+            <div id="inspector"></div>
+            <div class="map-hint" id="mapHint"></div>
+            <div id="otherView"></div>
+          </div>
+        </div>
+      </section>
+      <aside class="ledger wood">
+        <div class="drawers" id="drawers" role="tablist"></div>
+        <div class="sheet parchment" id="sheet"></div>
+      </aside>
+    </div>
+  </div>
+  <div id="popover"></div>`;
+  map = new InnMap($('#map'), { send, onSelect: (r) => { ui.selectedRoom = r?.id || null; renderInspector(); } });
+  map.setState(S, role, playerId);
+  window.__innMap = map;
+  setTimeout(() => map.centerOn(map.floor), 50);
+  bindGlobal();
+  render(true);
+}
+
+function bindGlobal() {
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const a = b.dataset.act, d = b.dataset;
+    const form = b.closest('form');
+    switch (a) {
+      case 'view': ui.view = d.v; render(true); break;
+      case 'drawer': ui.drawer = d.v; render(true); break;
+      case 'floor': map.floor = d.v; map.centerOn(d.v); render(true); break;
+      case 'floor.add': { const n = prompt('Name the new floor', 'New floor'); if (n) { const r = await send('floor.add', { name: n }); if (r?.floorId) { map.floor = r.floorId; } } break; }
+      case 'floor.rename': { const f = S.floors.find((x) => x.id === map.floor); const n = prompt('Rename floor', f?.name); if (n) send('floor.rename', { id: map.floor, name: n }); break; }
+      case 'floor.delete': if (confirm('Delete this floor and every room on it?')) send('floor.delete', { id: map.floor }); break;
+      case 'edit': map.edit = !map.edit; map.selected = null; ui.selectedRoom = null; render(true); break;
+      case 'center': map.centerOn(map.floor); break;
+      case 'room.add': {
+        const type = $('#newRoomType').value; const grand = type === 'hall';
+        const p = map.toCell(map.w / 2, map.h / 2);
+        const r = await send('room.add', { floor: map.floor, type, grand, x: Math.round(p.x - 3), y: Math.round(p.y - 3), w: grand ? 10 : 6, h: grand ? 8 : 6 });
+        if (r?.roomId) { map.edit = true; map.selected = r.roomId; ui.selectedRoom = r.roomId; render(true); }
+        break;
+      }
+      case 'token.add': { const n = prompt('Name this token (an NPC, monster or object)'); if (n) { const p = map.toCell(map.w / 2, map.h / 2); send('token.add', { floor: map.floor, x: p.x, y: p.y, name: n, color: '#6e5a8a' }); } break; }
+      case 'room.delete': if (confirm('Delete this room?')) { send('room.delete', { id: d.id }); ui.selectedRoom = null; map.selected = null; renderInspector(); } break;
+      case 'feed': send('feed', { sourceId: $('#feedSrc').value, qty: +$('#feedQty').value, cr: +($('#feedCr')?.value || 10) }); break;
+      case 'buy': send('buy', { id: d.id }); break;
+      case 'newDay': send('newDay'); break;
+      case 'revive': send('revive'); break;
+      case 'fac.install': send('facility.install', { roomId: $('#facRoom').value, name: $('#facName').value, kind: ui.facKind, floor: map.floor }); break;
+      case 'fac.kind': ui.facKind = d.v; render(true); break;
+      case 'fac.remove': send('facility.remove', { roomId: d.id }); break;
+      case 'res.add': { const n = $('#resName').value.trim(); if (n) send('resident.add', { name: n, needs: $('#resNeeds').value }); break; }
+      case 'res.remove': send('resident.remove', { id: d.id }); break;
+      case 'res.host': send('resident.host', { id: d.id, host: d.on === '1' }); break;
+      case 'item.link': { const n = $('#itemName').value.trim(); if (n) send('item.link', { name: n, mode: $('#itemMode').value }); break; }
+      case 'item.mode': send('item.mode', { id: d.id, mode: d.mode }); break;
+      case 'item.remove': send('item.remove', { id: d.id }); break;
+      case 'tav.open': send('tavern.set', { open: !S.tavern.open }); break;
+      case 'tav.speed': send('tavern.set', { speed: +d.v, paused: false }); break;
+      case 'tav.pause': send('tavern.set', { paused: !S.tavern.paused }); break;
+      case 'coin': { const v = prompt('Add or remove coin (e.g. 25gp, -3sp, 120cp)'); if (v) { const m = v.trim().match(/^(-?\d+(?:\.\d+)?)\s*(gp|sp|cp)?$/i); if (!m) return toast('Write it like 25gp or -3sp', true); send('coin.adjust', { cp: +m[1] * ({ gp: 100, sp: 10, cp: 1 }[(m[2] || 'gp').toLowerCase()]) }); } break; }
+      case 'tab.settle': send('tab.settle', { playerId: d.id }); break;
+      case 'kick': if (confirm('Remove this player and their token?')) send('player.kick', { id: d.id }); break;
+      case 'order': send('order', { kind: d.kind, index: +d.i }); toast('Order placed. A Hearthkin is on it.'); break;
+      case 'quest.take': send('quest.take', { id: d.id }); break;
+      case 'quest.done': send('quest.done', { id: d.id }); break;
+      case 'quest.remove': send('quest.remove', { id: d.id }); break;
+      case 'invite': ui.invite = !ui.invite; renderInvite(); break;
+      case 'invite.start': send('invite.start'); break;
+      case 'invite.stop': send('invite.stop'); break;
+      case 'copy': navigator.clipboard?.writeText($('#inviteUrl').value); toast('Invite link copied.'); break;
+      case 'quit': if (confirm('Close the Inn app? Players will be disconnected. Everything is saved.')) send('app.quit'); break;
+      case 'reset': if (confirm('Rebuild the Inn from scratch? This wipes all progress.') && confirm('Really wipe everything?')) send('reset'); break;
+    }
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target; e.preventDefault();
+    if (f.id === 'questForm') { send('quest.post', { title: f.title.value, body: f.body.value, reward: f.reward.value }); f.reset(); }
+    if (f.id === 'chatForm') { const t = f.text.value.trim(); if (t) send('chat', { text: t }); f.reset(); }
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.inn) send('setInn', { field: el.dataset.inn, value: el.type === 'number' ? +el.value : el.value });
+    if (el.id === 'tavRate') send('tavern.set', { rate: +el.value });
+    if (el.id === 'tavDrink') send('tavern.set', { drinkMax: +el.value });
+    if (el.id === 'tavRegion') send('tavern.set', { region: el.value });
+    if (el.id === 'tavDistrict') send('tavern.set', { district: el.value });
+    if (el.dataset.portrait) { const f = el.files?.[0]; if (f) fileToPortrait(f).then((img) => send('token.image', { id: el.dataset.portrait, image: img })).catch(() => toast('Could not read that picture', true)); }
+    if (el.id === 'feedSrc') render(true);
+    if (el.dataset.room) {
+      const patch = {}; const k = el.dataset.room;
+      patch[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' || k === 'quality') ? +el.value : el.value;
+      send('room.update', { id: ui.selectedRoom, patch });
+    }
+    if (el.dataset.furnish) send('facility.furnish', { roomId: el.dataset.furnish, furnished: el.checked });
+  });
+  $('#openSign').onclick = () => owner() && send('tavern.set', { open: !S.tavern.open });
+  $('#inviteBtn')?.addEventListener('click', () => { ui.invite = !ui.invite; renderInvite(); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (pendingSheet) render(); }, 0));
+}
+
+// ---------- Render ----------
+let pendingSheet = false;
+function render(force) {
+  if (!S || !map) return;
+  map.setState(S, role, playerId);
+  const t = tier();
+  $('#innName').textContent = S.inn.name;
+  $('#innSub').textContent = owner() ? `Kept by ${S.inn.ownerName}` : `Hosted by ${S.inn.ownerName}`;
+  $('#clock').textContent = clockText() + (S.tavern.paused ? ' ⏸' : '');
+  $('#tierP').textContent = `${ROMAN[t.n - 1]} · ${t.name}`;
+  $('#embersP').textContent = Math.floor(S.inn.bank).toLocaleString();
+  $('#coinP').textContent = R.money(S.inn.coin);
+  const sign = $('#openSign'); sign.className = 'open-sign ' + (S.tavern.open ? 'open' : 'closed'); sign.textContent = S.tavern.open ? 'Open' : 'Closed';
+  sign.title = owner() ? 'Flip the sign' : '';
+  $('#who').innerHTML = owner() ? `<b>Owner</b><br>${Object.keys(S.players).length} player(s)` : `<b>${esc(S.players[playerId]?.name)}</b><br>Guest`;
+  $('#views').innerHTML = [['map', 'Inn map'], ['board', 'Quest board'], ['menu', 'Living menu']].map(([v, l]) => `<button data-act="view" data-v="${v}" aria-pressed="${ui.view === v}">${l}</button>`).join('');
+  $('#floorsBox').style.display = ui.view === 'map' ? '' : 'none';
+  $('#floors').innerHTML = S.floors.map((f) => `<button class="waydoor" data-act="floor" data-v="${f.id}" aria-pressed="${map.floor === f.id}">${esc(f.name)}</button>`).join('')
+    + (owner() ? `<div class="row" style="margin-top:8px"><button class="btn small" data-act="floor.add">Add</button><button class="btn small" data-act="floor.rename">Rename</button></div>` : '');
+  renderStage(force);
+  const sheet = $('#sheet');
+  if (!force && sheet.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { pendingSheet = true; }
+  else { pendingSheet = false; renderLedger(); }
+  if (ui.invite) renderInvite();
+}
+
+let lastOther = '';
+function renderStage(force) {
+  const isMap = ui.view === 'map';
+  $('#map').style.visibility = isMap ? 'visible' : 'hidden';
+  $('#mapHint').style.display = isMap ? '' : 'none';
+  $('#mapTools').innerHTML = isMap ? (owner() ? `
+    <button class="btn small ${map.edit ? 'mithril' : ''}" data-act="edit">${map.edit ? 'Done editing' : 'Edit layout'}</button>
+    ${map.edit ? `<select id="newRoomType" style="width:auto">${Object.entries(R.ROOM_TYPES).filter(([k]) => k !== 'resident').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
+    <button class="btn small" data-act="room.add">Add room</button>` : ''}
+    <button class="btn small" data-act="token.add">Place token</button>
+    <button class="btn small" data-act="center">Fit floor</button>` : `<button class="btn small" data-act="center">Fit floor</button>`) : '';
+  $('#mapHint').textContent = map.edit ? `Drag rooms to move them, drag the silver knob to resize. Rooms used: ${usedUnits()} of ${R.roomCap(S.inn)}.`
+    : owner() ? 'Drag any token. Scroll to zoom, drag the parchment to pan.' : 'Drag your token (the one with the blue halo). Scroll to zoom.';
+  renderInspector();
+  const other = $('#otherView');
+  if (isMap) { other.innerHTML = ''; lastOther = ''; return; }
+  const html = ui.view === 'board' ? boardHTML() : menuHTML();
+  if (html === lastOther && !force) return;
+  if (other.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && !force) return;
+  const scroll = other.firstElementChild?.scrollTop || 0;
+  other.innerHTML = html; lastOther = html;
+  if (other.firstElementChild) other.firstElementChild.scrollTop = scroll;
+}
+
+function renderInspector() {
+  const box = $('#inspector'); if (!box) return;
+  const r = S.rooms.find((x) => x.id === ui.selectedRoom);
+  if (!map.edit || !r || ui.view !== 'map') { box.innerHTML = ''; return; }
+  if (box.contains(document.activeElement)) return;
+  box.innerHTML = `<div class="inspector parchment">
+    <h3>${esc(r.name)}</h3>
+    <label>Name<input type="text" data-room="name" value="${esc(r.name)}"></label>
+    <label>Kind<select data-room="type">${Object.entries(R.ROOM_TYPES).map(([k, v]) => `<option value="${k}" ${r.type === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+    <div class="row"><label>Width (5 ft)<input type="number" data-room="w" value="${r.w}" min="2"></label><label>Depth (5 ft)<input type="number" data-room="h" value="${r.h}" min="2"></label></div>
+    <label><span><input type="checkbox" data-room="grand" ${r.grand ? 'checked' : ''}> Grand room (up to 100 × 100 ft, counts as 3)</span></label>
+    <label>Door<select data-room="door">${['top', 'bottom', 'left', 'right', 'none'].map((d) => `<option ${r.door === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+    ${r.type === 'guest' ? `<label>Room quality<select data-room="quality">${R.ROOM_RATES.slice(0, 3).map((q, i) => `<option value="${i}" ${(r.quality || 0) === i ? 'selected' : ''}>${q.name} · ${R.money(q.cp)}/night</option>`).join('')}</select></label>` : ''}
+    <button class="btn small danger" data-act="room.delete" data-id="${r.id}">Delete room</button>
+  </div>`;
+}
+
+function renderLedger() {
+  const drawers = owner()
+    ? [['inn', 'Inn'], ['hearth', 'Hearth'], ['build', 'Build'], ['people', 'Residents'], ['tavern', 'Tavern'], ['log', 'Chronicle']]
+    : [['inn', 'Inn'], ['tavern', 'My tab'], ['log', 'Chronicle']];
+  if (!drawers.some(([k]) => k === ui.drawer)) ui.drawer = 'inn';
+  $('#drawers').innerHTML = drawers.map(([k, l]) => `<button role="tab" data-act="drawer" data-v="${k}" aria-pressed="${ui.drawer === k}">${l}</button>`).join('');
+  const sheet = $('#sheet'); const st = sheet.scrollTop;
+  sheet.innerHTML = ({ inn: innHTML, hearth: hearthHTML, build: buildHTML, people: peopleHTML, tavern: owner() ? tavernHTML : tabHTML, log: logHTML })[ui.drawer]();
+  if (ui.drawer === 'log') { const c = $('.chronicle', sheet); sheet.scrollTop = sheet.scrollHeight; } else sheet.scrollTop = st;
+}
+
+function deadBanner() { return S.inn.dead ? `<div class="banner">The owner is dead. The hearth is cold.${owner() ? ' <button class="btn small" data-act="revive">They return</button>' : ''}</div>` : ''; }
+
+function innHTML() {
+  const n = tierN(), t = tier(), next = R.TIERS[n];
+  const items = S.items.length ? S.items.map((i) => `${esc(i.name)} (${i.mode === 'inn' ? 'Inn' : 'Occupant'} mode)`).join(', ') : 'None linked';
+  return `${deadBanner()}
+  <div class="tierbadge"><div class="roman">${ROMAN[n - 1]}</div><div><b>${t.name}</b><div class="muted">${next ? `Tier ${ROMAN[n]} needs level ${next.minLevel} and ${next.minEmbers.toLocaleString()} lifetime Embers.` : 'The highest tier. Keep 25,000 lifetime Embers to hold it.'}</div></div></div>
+  ${next ? `<p class="muted" style="margin-top:8px">Lifetime Embers ${Math.floor(S.inn.lifetime).toLocaleString()} / ${next.minEmbers.toLocaleString()}</p><div class="bar ember"><i style="width:${pct(S.inn.lifetime, next.minEmbers)}%"></i></div>` : ''}
+  <h3>The Inn</h3>
+  <dl class="facts">
+    <dt>AC / hit points</dt><dd>${t.ac} / ${t.hp.toLocaleString()}</dd>
+    <dt>Damage threshold</dt><dd>${t.threshold}</dd>
+    <dt>Rooms used</dt><dd>${usedUnits()} / ${R.roomCap(S.inn)}</dd>
+    <dt>Facility slots used</dt><dd>${usedSlots()} / ${t.slots === Infinity ? '∞' : R.facilitySlots(S.inn)}</dd>
+    <dt>Hearthkin</dt><dd>${R.hearthkinCount(S.inn)}</dd>
+    <dt>Residents</dt><dd>${S.residents.length} / ${t.residents}</dd>
+    <dt>Cellar</dt><dd>${t.cellar}</dd>
+    <dt>Outside footprint</dt><dd>${t.footprint}</dd>
+    <dt>Hearth Mastery</dt><dd>+${t.mastery}</dd>
+    <dt>Ward DC</dt><dd>${R.wardDC(S.inn)}</dd>
+    <dt>Linked items</dt><dd>${S.items.length} / ${n}</dd>
+  </dl>
+  <h3>Pools</h3>
+  <p class="muted">Reagents ${Math.floor(S.inn.reagents)} / ${Math.floor(S.inn.maxReagents || t.reagents)} units · refill every ${t.refillHours} h</p>
+  <div class="bar"><i style="width:${pct(S.inn.reagents, S.inn.maxReagents || t.reagents)}%"></i></div>
+  <p class="muted">Mending ${Math.floor(S.inn.mendingPool)} / ${Math.floor(S.inn.maxMending || t.mending)}</p>
+  <div class="bar"><i style="width:${pct(S.inn.mendingPool, S.inn.maxMending || t.mending)}%"></i></div>
+  <p class="muted">Magic items: ${items}</p>
+  ${owner() ? `<h3>The owner</h3>
+  <label>Inn name<input type="text" data-inn="name" value="${esc(S.inn.name)}"></label>
+  <div class="row" style="margin-top:6px"><label>Owner<input type="text" data-inn="ownerName" value="${esc(S.inn.ownerName)}"></label><label>Level<input type="number" data-inn="level" value="${S.inn.level}" min="1" max="30"></label></div>
+  <div class="row" style="margin-top:6px"><label>Con mod<input type="number" data-inn="conMod" value="${S.inn.conMod}"></label><label>Class level<input type="number" data-inn="classLevel" value="${S.inn.classLevel}"></label><label>Prof. bonus<input type="number" data-inn="pb" value="${S.inn.pb}"></label></div>
+  <p class="muted">Ward DC = Con modifier + level in one class + proficiency bonus.</p>
+  ${(() => { const tk = S.tokens.find((t) => t.owner === 'owner'); return tk ? `<h3>Your token</h3><div class="row"><span style="flex:none">${tk.image ? `<img src="${tk.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Portrait for ${esc(tk.name)}<input type="file" accept="image/*" data-portrait="${tk.id}"></label></div>` : ''; })()}
+  <h3>App</h3><p class="muted">Guest portraits: Lemur's Fantasy Portraits by Jon Aspeheim and 100 Human, Elf and Dwarf Faces by GatlingArt, all CC BY 4.0. Races without a drawing get a portrait painted by the app.</p><div class="row"><button class="btn small" data-act="quit">Close the Inn app</button><button class="btn small danger" data-act="reset">Rebuild from scratch</button></div>` : ''}`;
+}
+
+function hearthHTML() {
+  const limit = R.absorptionLimit(S.inn), fed = S.inn.fedToday || 0;
+  const src = R.SOURCES.find((x) => x.id === ($('#feedSrc')?.value || 'slot1')) || R.SOURCES[0];
+  return `${deadBanner()}
+  ${S.inn.strain && !S.inn.dead ? '<div class="banner warn">The hearth strains. Feeding past 3× the limit today will kill the owner.</div>' : ''}
+  <h3>Feed the hearth</h3>
+  <p class="muted">Today: ${fed} raw Embers fed. Full value up to ${limit}, half value after. Death past ${3 * limit}.</p>
+  <div class="bar ember" style="margin:6px 0 12px"><i style="width:${pct(fed, 3 * limit)}%"></i><span class="mark warn" style="left:${100 / 3}%"></span><span class="mark warn" style="left:${200 / 3}%"></span><span class="mark" style="left:99.5%"></span></div>
+  <label>Source<select id="feedSrc">${R.SOURCES.map((x) => `<option value="${x.id}" ${x.id === src.id ? 'selected' : ''}>${x.label}${typeof x.value === 'number' ? ` · ${x.value}` : ''}</option>`).join('')}</select></label>
+  <div class="row" style="margin-top:6px"><label>How many<input type="number" id="feedQty" value="1" min="1"></label>${src.value === 'cr' ? '<label>CR<input type="number" id="feedCr" value="10" min="10"></label>' : ''}</div>
+  <p><button class="btn ember" data-act="feed" ${S.inn.dead ? 'disabled' : ''}>Feed the hearth</button> <button class="btn small" data-act="newDay">New day (resets today's feeding)</button></p>
+  <dl class="facts"><dt>Ember bank</dt><dd>${Math.floor(S.inn.bank).toLocaleString()}</dd><dt>Lifetime Embers</dt><dd>${Math.floor(S.inn.lifetime).toLocaleString()}</dd></dl>
+  <h3>Legend milestones</h3>
+  <ul class="list">${R.MILESTONES.map((m) => `<li class="milestone ${S.inn.lifetime >= m.at ? 'got' : ''}"><div class="grow"><b>${m.title}</b> <span class="muted">${m.at.toLocaleString()}</span><small>${m.reward}</small></div></li>`).join('')}</ul>`;
+}
+
+function buildHTML() {
+  const n = tierN();
+  const ups = R.UPGRADES.map((u) => {
+    const have = S.inn.bought[u.id] || 0; const maxed = u.max && have >= u.max; const locked = u.minTier && n < u.minTier;
+    const cost = maxed ? null : u.cost(S.inn);
+    return `<li><div class="grow"><b>${u.name}</b>${have ? ` <span class="muted">×${have}</span>` : ''}<small>${u.effect}. ${u.mats}. ${u.req}.</small></div>
+      ${maxed ? '<span class="muted">Max</span>' : `<span class="cost">${cost?.toLocaleString()}</span><button class="btn small" data-act="buy" data-id="${u.id}" ${locked || S.inn.bank < cost ? 'disabled' : ''}>${locked ? `Tier ${ROMAN[u.minTier - 1]}` : 'Buy'}</button>`}</li>`;
+  }).join('');
+  const list = ui.facKind === 'basic' ? R.BASIC_FACILITIES : R.ADVANCED_FACILITIES;
+  const rooms = S.rooms.filter((r) => ['storage', 'facility'].includes(r.type) || (r.type === 'guest' && !r.occupant));
+  const facs = S.rooms.filter((r) => r.facility);
+  return `<h3>Upgrades</h3><p class="muted">Paid from the Ember bank (${Math.floor(S.inn.bank).toLocaleString()}). Feed materials and flavored mana at the same long rest.</p>
+  <ul class="list">${ups}</ul>
+  <h3>Facilities</h3>
+  <div class="row"><button class="btn small ${ui.facKind === 'basic' ? 'mithril' : ''}" data-act="fac.kind" data-v="basic">Basic · 25 Embers, no slot</button><button class="btn small ${ui.facKind === 'advanced' ? 'mithril' : ''}" data-act="fac.kind" data-v="advanced">Advanced · uses a slot</button></div>
+  <label style="margin-top:8px;display:block">Facility<select id="facName">${list.map((f) => `<option value="${esc(f.name)}">${esc(f.name)} · ${f.cost} Embers · ${f.rooms} room${f.rooms > 1 ? 's' : ''}</option>`).join('')}</select></label>
+  <label style="margin-top:6px;display:block">Build it in<select id="facRoom"><option value="new">A new room on ${esc(S.floors.find((f) => f.id === map.floor)?.name || 'this floor')}</option>${rooms.map((r) => `<option value="${r.id}">${esc(r.name)} (${esc(S.floors.find((f) => f.id === r.floor)?.name)})</option>`).join('')}</select></label>
+  <p class="muted">${ui.facKind === 'advanced' ? 'Advanced facilities also need their flavored mana cast into the hearth.' : 'Basic facilities can be upgraded to the advanced version later.'}</p>
+  <p><button class="btn" data-act="fac.install">Build facility</button></p>
+  <ul class="list">${facs.length ? facs.map((r) => `<li><div class="grow"><b>${esc(r.facility.name)}</b> <span class="muted">${r.facility.kind}</span>
+    <small><label><input type="checkbox" data-furnish="${r.id}" ${r.facility.furnished ? 'checked' : ''}> Stations furnished</label> ${esc((r.facility.kind === 'basic' ? R.BASIC_FACILITIES : R.ADVANCED_FACILITIES).find((f) => f.name === r.facility.name)?.benefit)}</small></div>
+    <button class="btn small" data-act="fac.remove" data-id="${r.id}">Remove</button></li>`).join('') : '<li class="muted">No facilities yet. Pick a room and build one.</li>'}</ul>`;
+}
+
+function peopleHTML() {
+  const t = tier(), hosts = S.residents.filter((r) => r.host).length;
+  return `<h3>Residents</h3>
+  <p class="muted">${S.residents.length} of ${t.residents} residents, ${hosts} of ${t.hosts} Hosts. Range from you or a Host: ${t.range} (or the whole town you're in). Each resident gets a free room on the Resident wing.</p>
+  <div class="row"><input type="text" id="resName" placeholder="Name"><input type="text" id="resNeeds" placeholder="Needs (water, charging…)"></div>
+  <p><button class="btn" data-act="res.add">Mark as resident</button></p>
+  <ul class="list">${S.residents.map((r) => `<li><div class="grow"><b>${esc(r.name)}</b>${r.host ? ' <span class="muted">· Host</span>' : ''}<small>${esc(r.needs || 'Standard room')}</small></div>
+    <button class="btn small ${r.host ? 'mithril' : ''}" data-act="res.host" data-id="${r.id}" data-on="${r.host ? 0 : 1}">${r.host ? 'End hosting' : 'Make Host'}</button>
+    <button class="btn small" data-act="res.remove" data-id="${r.id}">Unmark</button></li>`).join('') || '<li class="muted">No residents yet.</li>'}</ul>
+  <h3>Magic items in the hearth</h3>
+  <p class="muted">Up to ${tierN()} at this tier. An item fed in is absorbed until removed, and shows in the Inn's decor.</p>
+  <div class="row"><input type="text" id="itemName" placeholder="Ring of Regeneration"><select id="itemMode" style="max-width:130px"><option value="inn">Inn mode</option><option value="occupant">Occupant mode</option></select></div>
+  <p><button class="btn" data-act="item.link">Feed item into hearth</button></p>
+  <ul class="list">${S.items.map((i) => `<li><div class="grow"><b>${esc(i.name)}</b><small>${i.mode === 'inn' ? 'Powers the Inn itself (×10 × tier)' : 'Affects everyone inside'}</small></div>
+    <button class="btn small" data-act="item.mode" data-id="${i.id}" data-mode="${i.mode === 'inn' ? 'occupant' : 'inn'}">Switch mode</button><button class="btn small" data-act="item.remove" data-id="${i.id}">Remove</button></li>`).join('') || '<li class="muted">No items linked.</li>'}</ul>
+  <h3>Players at the table</h3>
+  <ul class="list">${Object.values(S.players).map((p) => `<li><div class="grow"><b style="color:${p.color}">●</b> ${esc(p.name)}</div><button class="btn small" data-act="kick" data-id="${p.id}">Remove</button></li>`).join('') || '<li class="muted">Nobody has joined yet. Use Invite players.</li>'}</ul>`;
+}
+
+function tavernHTML() {
+  const npcs = S.tokens.filter((t) => t.kind === 'npc');
+  const tabs = Object.entries(S.tabs).filter(([, v]) => v > 0);
+  return `<h3>Tavern floor</h3>
+  <div class="row"><button class="btn ${S.tavern.open ? 'mithril' : ''}" data-act="tav.open">${S.tavern.open ? 'Flip to Closed' : 'Flip to Open'}</button><button class="btn" data-act="tav.pause">${S.tavern.paused ? 'Resume time' : 'Pause time'}</button></div>
+  <p class="muted">Inn time runs ${S.tavern.speed} minute(s) per second.</p>
+  <div class="row">${[1, 5, 20, 60].map((v) => `<button class="btn small ${S.tavern.speed === v && !S.tavern.paused ? 'mithril' : ''}" data-act="tav.speed" data-v="${v}">${v}×</button>`).join('')}</div>
+  <h3>Where the Inn stands</h3>
+  <label style="display:block">Region<select id="tavRegion">${Object.entries(REGIONS).map(([k, r]) => `<option value="${k}" ${S.tavern.region === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
+  <p class="muted">${esc(REGIONS[S.tavern.region]?.note || '')}</p>
+  <label style="display:block">District<select id="tavDistrict">${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}" ${S.tavern.district === k ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label>
+  <p class="muted">The district sets how rich the walk-ins are. Richer guests order finer food and drink and take better rooms.</p>
+  <label style="display:block;margin-top:10px">Travelers per hour: <b>${S.tavern.rate}</b><input type="range" id="tavRate" min="0" max="12" value="${S.tavern.rate}" style="width:100%"></label>
+  <label style="display:block;margin-top:6px">Finest drink on tap<select id="tavDrink">${R.DRINKS.map((d) => `<option value="${d.rank}" ${S.tavern.drinkMax === d.rank ? 'selected' : ''}>${d.tier} (brewing check ${d.check})</option>`).join('')}</select></label>
+  <h3>Guests inside (${npcs.length})</h3>
+  <ul class="list guests">${npcs.slice(-12).reverse().map((t) => `<li><img src="${t.npc.portrait || face(t.npc.look)}" alt="" width="44" height="44"><div class="grow"><b>${esc(t.name)}</b>${t.npc.marked ? ' <span style="color:#b2382b">· Criminal\'s Mark</span>' : ''}<small>${esc(t.npc.wealth)} ${esc(t.npc.kin)} ${esc(t.npc.job)} · spent ${R.money(t.npc.spent)}</small></div></li>`).join('') || '<li class="muted">Nobody yet. Flip the sign to Open.</li>'}</ul>
+  <h3>Takings</h3>
+  <dl class="facts"><dt>Coin purse</dt><dd>${R.money(S.inn.coin)}</dd><dt>Taken today</dt><dd>${R.money(S.stats.revenueToday)}</dd><dt>Orders today</dt><dd>${S.stats.served}</dd><dt>Guests inside</dt><dd>${npcs.length}</dd><dt>Rooms let tonight</dt><dd>${S.rooms.filter((r) => r.occupant).length}</dd></dl>
+  <p><button class="btn small" data-act="coin">Add or spend coin</button></p>
+  <h3>Player tabs</h3>
+  <ul class="list">${tabs.map(([id, v]) => `<li><div class="grow">${esc(S.players[id]?.name || 'Someone')}</div><span class="cost">${R.money(v)}</span><button class="btn small" data-act="tab.settle" data-id="${id}">Settled</button></li>`).join('') || '<li class="muted">No open tabs.</li>'}</ul>
+  <h3>Recent orders</h3>
+  <ul class="list">${S.orders.slice(-8).reverse().map((o) => `<li><div class="grow">${esc(o.who)}: ${o.qty} × ${esc(o.name)}<small>${o.status === 'served' ? 'Served' : 'A Hearthkin is preparing it'}</small></div><span class="cost">${R.money(o.cp)}</span></li>`).join('') || '<li class="muted">No player orders yet.</li>'}</ul>`;
+}
+
+function tabHTML() {
+  const mine = S.orders.filter((o) => o.by === playerId);
+  const tok = S.tokens.find((t) => t.owner === playerId);
+  return `<h3>Your token</h3>${tok ? `<div class="row"><span style="flex:none">${tok.image ? `<img src="${tok.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Pick a portrait<input type="file" accept="image/*" data-portrait="${tok.id}"></label></div>` : ''}
+  <h3>Your tab</h3><dl class="facts"><dt>You owe the house</dt><dd>${R.money(S.tabs[playerId] || 0)}</dd></dl>
+  <p class="muted">Order from the Living menu. The owner settles tabs.</p>
+  <ul class="list">${mine.slice(-10).reverse().map((o) => `<li><div class="grow">${o.qty} × ${esc(o.name)}<small>${o.status === 'served' ? 'Served' : 'On its way'}</small></div><span class="cost">${R.money(o.cp)}</span></li>`).join('') || '<li class="muted">Nothing ordered yet.</li>'}</ul>`;
+}
+
+function logHTML() {
+  const fmt = (e) => `${String(Math.floor(e.minute / 60)).padStart(2, '0')}:${String(Math.floor(e.minute % 60)).padStart(2, '0')}`;
+  return `<div class="chronicle">${S.log.slice(-120).map((e) => `<div class="e ${e.kind}"><time>D${e.day} ${fmt(e)}</time>${esc(e.text)}</div>`).join('')}</div>
+  <form id="chatForm" class="row" style="margin-top:10px"><input type="text" name="text" placeholder="Say something to the table" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
+}
+
+function boardHTML() {
+  const notes = S.quests.map((q) => {
+    const mine = owner() || q.posterId === playerId;
+    return `<article class="note parchment" style="transform:rotate(${((q.id.charCodeAt(q.id.length - 1) % 7) - 3) * 0.8}deg)">
+      ${q.status !== 'open' ? `<span class="stamp ${q.status}">${q.status === 'taken' ? 'Taken' : 'Done'}</span>` : ''}
+      <h4>${esc(q.title)}</h4><p>${esc(q.body)}</p>
+      ${q.reward ? `<p class="reward">Reward: ${esc(q.reward)}</p>` : ''}
+      <p class="by">Posted by ${esc(q.poster)}${q.taker ? ` · taken by ${esc(q.taker)}` : ''}</p>
+      <div class="acts">${q.status === 'open' ? `<button class="btn small" data-act="quest.take" data-id="${q.id}">Take the job</button>` : ''}
+      ${q.status === 'taken' ? `<button class="btn small" data-act="quest.done" data-id="${q.id}">Mark done</button>` : ''}
+      ${mine ? `<button class="btn small" data-act="quest.remove" data-id="${q.id}">Take down</button>` : ''}</div></article>`;
+  }).join('');
+  return `<div class="board"><div class="board-head"><h2>Guild board</h2></div>
+    <div class="notes">${notes}
+      <form class="note parchment new" id="questForm"><h4>Pin a notice</h4>
+        <input type="text" name="title" placeholder="The job" required maxlength="80" style="margin-bottom:6px">
+        <textarea name="body" rows="3" placeholder="What needs doing, and where" style="margin-bottom:6px"></textarea>
+        <input type="text" name="reward" placeholder="Reward (25 gp, a favor…)" style="margin-bottom:8px">
+        <button class="btn small">Pin it</button></form>
+    </div></div>`;
+}
+
+function menuHTML() {
+  const max = S.tavern.drinkMax;
+  return `<div class="menu-wrap"><div class="menu-card parchment">
+    <h2>${esc(S.inn.name)}</h2><p class="sub">Tap a dish and a Hearthkin brings it to your table.</p>
+    <h3>From the kitchen</h3>
+    ${R.FOOD.map((f, i) => `<div class="dish"><span>${f.name}</span><span class="price">${R.money(f.cp)}</span><button class="btn small" data-act="order" data-kind="food" data-i="${i}">Order</button></div>`).join('')}
+    <h3>From the cellar</h3>
+    <div class="drinkrow" style="font-weight:700"><span>Drink tier</span><span>Mug</span><span>Bottle</span></div>
+    ${R.DRINKS.map((d) => `<div class="drinkrow ${d.rank > max ? 'dish off' : ''}"><span>${d.tier}<br><small>${d.rank > max ? 'Not on tap tonight' : `Brewed at check ${d.check}`}</small></span>
+      <button class="btn small" data-act="order" data-kind="glass" data-i="${d.rank}" ${d.rank > max ? 'disabled' : ''}>${R.money(d.glass)}</button>
+      <button class="btn small" data-act="order" data-kind="bottle" data-i="${d.rank}" ${d.rank > max ? 'disabled' : ''}>${R.money(d.bottle)}</button></div>`).join('')}
+    <h3>Rooms for the night</h3>
+    ${R.ROOM_RATES.map((r, i) => `<div class="dish"><span>${r.name}</span><span class="price">${R.money(r.cp)}</span><button class="btn small" data-act="order" data-kind="room" data-i="${i}">Book</button></div>`).join('')}
+  </div></div>`;
+}
+
+function renderInvite() {
+  const box = $('#popover');
+  if (!ui.invite || !owner()) { box.innerHTML = ''; return; }
+  const inv = S.invite || { status: 'off' };
+  const body = {
+    off: `<p>Open a private link your friends can use from anywhere. It lasts until you stop it or close the app.</p><button class="btn mithril" data-act="invite.start">Create invite link</button>`,
+    downloading: '<p>Fetching the free invite helper (one-time, about 30 MB)…</p>',
+    starting: '<p>Opening the gate…</p>',
+    on: `<p>Send this link to your players. They pick a name and walk in.</p><div class="link-box"><input type="text" id="inviteUrl" readonly value="${esc(inv.url)}"><button class="btn small" data-act="copy">Copy</button></div><button class="btn small" data-act="invite.stop">Stop sharing</button>`,
+    error: `<p>${esc(inv.error || 'Something went wrong.')}</p><button class="btn" data-act="invite.start">Try again</button>`,
+  }[inv.status] || '';
+  box.innerHTML = `<div class="popover parchment"><h3>Invite players</h3>${body}<p class="muted" style="margin-top:10px">The Inn runs on this PC, so keep the app open while people play.</p></div>`;
+}
+
+connect();
