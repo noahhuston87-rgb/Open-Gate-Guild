@@ -256,3 +256,4 @@ canvas.map.dragging { cursor: grabbing; }
 
 .guests img { border-radius: 50%; border: 2px solid #8796a8; flex: none; background: #ead9b2; object-fit: cover; }
 #updateSlot { display: contents; }
+.parchment a { color: #6b3d12; } .parchment a:hover { color: #3e5f86; }
