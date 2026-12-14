@@ -24,3 +24,9 @@ License texts are in `public/fonts/`.
 
 - [ws](https://github.com/websockets/ws) (MIT)
 - Invite links use [cloudflared](https://github.com/cloudflare/cloudflared) (Apache 2.0), downloaded on first use.
+
+## Furniture, floors and animals on the map
+
+Hand-drawn by **2-Minute Tabletop** (https://2minutetabletop.com): Furniture Map Assets, Medieval Building Map Assets,
+Typical Tavern, Food Assets, Farm Friends Map Assets and Thai Furniture Map Assets.
+Licensed CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/). Changes: recolored to one palette, resized, cropped.

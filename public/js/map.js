@@ -1,5 +1,8 @@
 // Parchment map: rooms drawn in ink, furniture, tokens, pan/zoom, drag, layout editing.
 import { furnish } from './layout.js';
+import { layoutRoom, drawDecorFloor, drawDecorItems } from './decor.js';
+const LAYOUTS = new Map();
+function decorFor(r) { const k = [r.id, r.x, r.y, r.w, r.h, r.type, r.facility?.name, r.door].join('|'); if (!LAYOUTS.has(k)) LAYOUTS.set(k, layoutRoom(r)); return LAYOUTS.get(k); }
 import { ROOM_TYPES } from './rules.js';
 import { portrait } from './portrait.js';
 const imgCache = new Map();
@@ -200,6 +203,13 @@ export class InnMap {
   }
   drawRoomFloor(r) {
     const g = this.g, s = this.cell, t = ROOM_TYPES[r.type] || ROOM_TYPES.storage;
+    const L = r.type !== 'hallway' && decorFor(r);
+    if (L && drawDecorFloor(g, r, L.floor, s)) {
+      g.strokeStyle = 'rgba(42,31,22,0.10)'; g.lineWidth = 1;
+      for (let xx = r.x + 1; xx < r.x + r.w; xx++) { g.beginPath(); g.moveTo(xx * s, r.y * s); g.lineTo(xx * s, (r.y + r.h) * s); g.stroke(); }
+      for (let yy = r.y + 1; yy < r.y + r.h; yy++) { g.beginPath(); g.moveTo(r.x * s, yy * s); g.lineTo((r.x + r.w) * s, yy * s); g.stroke(); }
+      return;
+    }
     g.fillStyle = t.color + '22'; g.fillRect(r.x * s, r.y * s, r.w * s, r.h * s);
     if (r.type !== 'hallway') {
       // floorboards
@@ -243,6 +253,8 @@ export class InnMap {
     g.fillStyle = r.occupant ? '#6b3d12' : INK; g.fillText(label, tx, ty);
   }
   drawFurniture(r) {
+    const L = r.type !== 'hallway' && decorFor(r);
+    if (L) { if (!(r.facility && !r.facility.furnished)) drawDecorItems(this.g, L, this.cell); return; }
     const g = this.g, s = this.cell; const { items } = furnish(r);
     g.lineWidth = Math.max(1, s * 0.05); g.strokeStyle = INK;
     for (const it of items) {

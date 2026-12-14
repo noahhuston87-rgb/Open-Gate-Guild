@@ -1,5 +1,6 @@
 import * as R from '../public/js/rules.js';
 import { furnish, entrance, uid } from '../public/js/layout.js';
+import { layoutRoom } from '../public/js/decor.js';
 import { npcIdentity } from './names.js';
 import { rollLook, pickWealth } from '../public/js/regions.js';
 import { log, refreshTier } from './actions.js';
@@ -29,7 +30,7 @@ function freeSeats(state) {
   const hall = state.rooms.find((r) => r.type === 'hall');
   if (!hall) return [];
   const taken = state.tokens.filter((t) => t.floor === hall.floor);
-  return furnish(hall).seats.filter((s) => !taken.some((t) => Math.hypot(t.x - s.x, t.y - s.y) < 0.6 || (t.npc && t.npc.seat && t.npc.seat.x === s.x && t.npc.seat.y === s.y)));
+  const L = layoutRoom(hall); return ((L && L.seats.length ? L.seats : furnish(hall).seats)).filter((s) => !taken.some((t) => Math.hypot(t.x - s.x, t.y - s.y) < 0.6 || (t.npc && t.npc.seat && t.npc.seat.x === s.x && t.npc.seat.y === s.y)));
 }
 
 function spawn(state) {

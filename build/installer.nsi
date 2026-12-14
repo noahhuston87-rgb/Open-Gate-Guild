@@ -7,10 +7,10 @@ OutFile "..\dist\OpenGateGuild-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\OpenGateGuild"
 RequestExecutionLevel user
 InstallDirRegKey HKCU "Software\OpenGateGuild" "InstallDir"
-VIProductVersion "1.3.0.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey "ProductName" "Open Gate Guild"
 VIAddVersionKey "FileDescription" "Open Gate Guild installer"
-VIAddVersionKey "FileVersion" "1.3.0"
+VIAddVersionKey "FileVersion" "1.4.0"
 SetCompressor /SOLID lzma
 !define MUI_ICON "emblem.ico"
 !define MUI_UNICON "emblem.ico"
