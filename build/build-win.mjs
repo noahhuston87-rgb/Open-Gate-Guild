@@ -19,7 +19,17 @@ for (const f of ['build/launcher.nsi', 'build/installer.nsi']) {
   sub(f, /VIAddVersionKey "FileVersion" "[^"]*"/, `VIAddVersionKey "FileVersion" "${version}"`);
 }
 execSync('makensis -V2 build/launcher.nsi', { stdio: 'inherit' });
-fs.writeFileSync('version.json', JSON.stringify({ version, installer: 'https://github.com/noahhuston87-rgb/open-gate-guild/raw/main/downloads/OpenGateGuild-Setup.exe' }, null, 2) + '\n');
+// Update bundle: the app and public folders, gzipped. Installed copies swap these in by themselves.
+const { gzipSync } = await import('node:zlib');
+const { createHash } = await import('node:crypto');
+const files = {};
+const walk = (d) => { for (const n of fs.readdirSync('dist/' + d)) { const r = d + '/' + n; fs.statSync('dist/' + r).isDirectory() ? walk(r) : (files[r] = fs.readFileSync('dist/' + r).toString('base64')); } };
+walk('app'); walk('public');
+const bundle = gzipSync(JSON.stringify({ version, files }), { level: 9 });
+fs.mkdirSync('downloads', { recursive: true });
+fs.writeFileSync('downloads/update.bundle', bundle);
+const base = 'https://github.com/noahhuston87-rgb/Open-Gate-Guild/raw/main/downloads/';
+fs.writeFileSync('version.json', JSON.stringify({ version, runtime: process.env.NODE_WIN_MAJOR || '22', installer: base + 'OpenGateGuild-Setup.exe', bundle: base + 'update.bundle', bundleSha256: createHash('sha256').update(bundle).digest('hex') }, null, 2) + '\n');
 console.log('exe ready', version);
 
 execSync('makensis -V2 build/installer.nsi', { stdio: 'inherit' });

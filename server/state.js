@@ -46,12 +46,13 @@ export function loadState() {
 }
 
 let saveTimer = null;
+export function saveNow(state) {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  const copy = { ...state, tokens: state.tokens.filter((t) => t.kind !== 'npc'), invite: undefined };
+  fs.writeFileSync(STATE_FILE + '.tmp', JSON.stringify(copy));
+  fs.renameSync(STATE_FILE + '.tmp', STATE_FILE);
+}
 export function scheduleSave(state) {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const copy = { ...state, tokens: state.tokens.filter((t) => t.kind !== 'npc'), invite: undefined };
-    fs.writeFileSync(STATE_FILE + '.tmp', JSON.stringify(copy));
-    fs.renameSync(STATE_FILE + '.tmp', STATE_FILE);
-  }, 2000);
+  saveTimer = setTimeout(() => { saveTimer = null; saveNow(state); }, 2000);
 }

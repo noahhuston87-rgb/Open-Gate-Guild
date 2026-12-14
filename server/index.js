@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { loadState, freshState, scheduleSave, ownerKey, DATA_DIR } from './state.js';
+import { loadState, freshState, scheduleSave, saveNow, ownerKey, DATA_DIR } from './state.js';
 import { dispatch, newPlayer, addPlayerToken, log } from './actions.js';
 import { tick, setPortraits } from './sim.js';
 import { startTunnel, stopTunnel } from './tunnel.js';
 import { openAppWindow } from './launcher.js';
-import { VERSION, checkForUpdate, installUpdate } from './updater.js';
+import { VERSION, checkForUpdate, installUpdate, canHotUpdate, applyBundle, relaunch, cleanupOld } from './updater.js';
 
 // Works both as ESM (npm start) and inside the bundled Windows exe (CommonJS).
 const HERE = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
@@ -49,6 +49,7 @@ const server = http.createServer((req, res) => {
 
 // ---- Live sync ----
 const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('error', () => {}); // listen errors are handled on the http server below
 const clients = new Set();
 
 function publicState() {
@@ -92,10 +93,7 @@ wss.on('connection', (ws, req) => {
     if (msg.action === 'update.check' && ctx.role === 'owner') { runCheck(true); return; }
     if (msg.action === 'update.install' && ctx.role === 'owner') {
       if (!state.update.available) return;
-      state.update.status = 'downloading'; state.update.progress = 0; broadcast();
-      installUpdate(state.update, (p) => { state.update.progress = p; broadcast(); })
-        .then(() => { state.update.status = 'installing'; broadcast(); log(state, `Updating to version ${state.update.latest}. The Inn will reopen in a moment.`, 'info'); scheduleSave(state); setTimeout(() => process.exit(0), 3000); })
-        .catch((e) => { state.update.status = 'error'; state.update.error = String(e.message || e); broadcast(); });
+      doUpdate();
       return;
     }
     if (msg.action === 'invite.stop' && ctx.role === 'owner') { stopTunnel(); state.invite = { status: 'off', url: null }; broadcast(); return; }
@@ -114,6 +112,24 @@ async function runCheck(manual) {
   try { Object.assign(state.update, await checkForUpdate(), { status: 'idle', checkedAt: Date.now(), error: null }); }
   catch (e) { Object.assign(state.update, { status: manual ? 'error' : 'idle', error: 'Could not reach GitHub to check for updates.' }); }
   broadcast();
+  // Updates from GitHub apply on their own; nothing to download or install by hand.
+  if (state.update.available && canHotUpdate(state.update)) doUpdate();
+}
+
+let updating = false;
+function doUpdate() {
+  if (updating) return; updating = true;
+  state.update.status = 'downloading'; state.update.progress = 0; broadcast();
+  const hot = canHotUpdate(state.update);
+  const job = hot ? applyBundle(state.update, (p) => { state.update.progress = p; broadcast(); })
+                  : installUpdate(state.update, (p) => { state.update.progress = p; broadcast(); });
+  job.then(() => {
+    state.update.status = 'installing'; broadcast();
+    log(state, `Updated to version ${state.update.latest} from GitHub. The Inn reopens in a moment.`, 'info');
+    saveNow(state);
+    if (hot) relaunch();
+    setTimeout(() => process.exit(0), hot ? 800 : 3000);
+  }).catch((e) => { updating = false; state.update.status = 'error'; state.update.error = String(e.message || e); broadcast(); });
 }
 setTimeout(() => runCheck(false), 5000);
 setInterval(() => runCheck(false), 6 * 3600 * 1000);
@@ -127,15 +143,17 @@ setInterval(() => {
   if (clients.size) broadcast();
 }, 250);
 
-function start() {
-  server.listen(PORT, '127.0.0.1', () => {
-    console.log(`Open Gate Guild ${VERSION} is open at http://localhost:${PORT}/?key=${KEY}`);
-    if (!noOpen) openAppWindow(`http://localhost:${PORT}/?key=${KEY}`);
-  });
-}
+server.once('listening', () => {
+  console.log(`Open Gate Guild ${VERSION} is open at http://localhost:${PORT}/?key=${KEY}`);
+  if (!noOpen) openAppWindow(`http://localhost:${PORT}/?key=${KEY}`);
+});
+function start() { server.listen(PORT, '127.0.0.1'); }
 
 // Single instance: if the Inn is already running, just open its window.
+let retries = 0;
 server.on('error', (e) => {
+  // After an update the old copy is still closing: wait for the port instead of quitting.
+  if (e.code === 'EADDRINUSE' && process.env.OGG_RESTART && retries++ < 40) { setTimeout(start, 500); return; }
   if (e.code === 'EADDRINUSE') {
     http.get(`http://127.0.0.1:${PORT}/api/ping`, (r) => {
       let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => {
@@ -146,4 +164,5 @@ server.on('error', (e) => {
   } else throw e;
 });
 process.on('exit', () => stopTunnel());
+cleanupOld();
 start();
