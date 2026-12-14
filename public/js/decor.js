@@ -1,0 +1,229 @@
+// Room dressing with the recolored 2-Minute Tabletop pieces (CC BY-NC 4.0, see CREDITS.md).
+// layoutRoom() works for any room size: wall pieces line the walls facing inward, furniture groups
+// fill the middle on rugs, corners get barrels, plants or lights, and small things sit on tables.
+import { SIZES } from './decor-sizes.js';
+
+// floor: wood | wood2 | stone
+// wall: pieces that stand against a wall (cycled until the walls are dressed)
+// group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
+// center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
+const R = {
+  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound', 'bdtable', 'tRound2', 'dtable'], seats: ['chair', 'stool', 'chair2'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 16, gap: 1.3 }, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
+  storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
+  cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
+  guest: { floor: 'wood2', wall: ['bed2', 'sidetable', 'wardrobe', 'dresser'], center: ['rug2'], corner: ['lantern', 'plant'], top: ['candles', 'books'] },
+  resident: { floor: 'wood2', wall: ['bed2', 'sidetable', 'wardrobe', 'desk'], center: ['rug2'], corner: ['lantern'], top: ['books', 'papers'] },
+  suite: { floor: 'wood2', wall: ['bedFancy', 'fireplace', 'bathO', 'writing', 'sidetable', 'bookshelf', 'dresser2', 'wardrobe2', 'lampStand'], group: { t: ['tRound', 'tEnd'], seats: ['armchair', 'sofa', 'armchair2'], top: ['candles', 'books'], rug: 'rugBear', max: 2, gap: 2.4 }, center: ['chandelier', 'rug3'], corner: ['plant3', 'lampStand', 'chestGold'] },
+  'Armory': { floor: 'stone', wall: ['rack', 'armor', 'rack2', 'armorG', 'chestSteel', 'shield'], center: ['tRect2'], top: ['sword', 'axe', 'shield'], corner: ['barrel', 'brazier'] },
+  'Bakery': { floor: 'stone', wall: ['oven', 'ovenS', 'shelf', 'sacks', 'ovenS', 'shelf2'], center: ['tRect', 'tRect2'], top: ['bread', 'bread2', 'croissants', 'cake'], corner: ['firewood', 'sacks', 'barrel'] },
+  'Bathhouse': { floor: 'stone', wall: ['bathS', 'washtub', 'bathS', 'tub', 'shelf'], center: ['bathL'], corner: ['brazier', 'plant', 'bucket'] },
+  'Butchery and Smokehouse': { floor: 'stone', wall: ['stove', 'shelf', 'oven', 'barrel3', 'firewood'], center: ['tRect2', 'tRect'], top: ['raw', 'meat', 'poultry', 'roast'], corner: ['bucket', 'firewood', 'barrel'] },
+  "Carpenter's Shop": { floor: 'wood', wall: ['planks', 'shelf', 'planks2', 'crate', 'grind'], center: ['tLong', 'tRect2'], top: ['hammer', 'papers'], corner: ['firewood', 'crate2', 'barrel'] },
+  'Chapel': { floor: 'stone', wall: ['statue', 'altar', 'candleStand', 'statue3', 'candleStand'], center: ['bench', 'bench', 'bench', 'bench', 'bench', 'bench'], rows: true, corner: ['candleStand', 'plant2'] },
+  'Game Room': { floor: 'wood', wall: ['shelf', 'keg', 'dresser', 'lampStand'], center: ['billiards'], group: { t: ['tRound2'], seats: ['chair', 'chair2'], top: ['cards', 'tankards'], max: 3 }, corner: ['barrel', 'plant'] },
+  'Garden': { floor: 'stone', wall: ['plant3', 'pot2', 'plant', 'pot3', 'flowers', 'plant2'], center: ['statue2', 'bench'], corner: ['plant3', 'pot2', 'flowers2'], free: ['goose', 'chicken'] },
+  'Glass and Pottery Studio': { floor: 'stone', wall: ['ovenS', 'shelf', 'jars', 'vase', 'shelf2', 'pot2'], center: ['tRect'], top: ['jars', 'vase', 'pot3'], corner: ['firewood', 'pot2', 'bucket'] },
+  'Gym': { floor: 'wood', wall: ['rack', 'barrel', 'rack2', 'bench2', 'bucket'], center: ['rug', 'rug2'], corner: ['barrel2', 'bucket', 'lantern'] },
+  "Jeweler's Bench": { floor: 'wood2', wall: ['writing', 'lockbox', 'shelf', 'chestGold', 'dresser'], center: ['tCover'], top: ['scales', 'crystal', 'candles'], corner: ['candleStand', 'lockbox2', 'plant'] },
+  'Kennel and Aviary': { floor: 'stone', wall: ['cage', 'sacks', 'bucket', 'cage', 'wicker'], corner: ['sacks', 'bucket'], free: ['dog', 'dog2', 'puppy', 'chicken', 'goose'] },
+  "Leatherworker's Shop": { floor: 'wood', wall: ['shelf', 'clothing', 'canvas', 'wicker', 'dresser'], center: ['rugAnimal', 'tLong'], top: ['hammer', 'papers'], corner: ['barrel', 'crate'] },
+  "Mason's Yard": { floor: 'stone', wall: ['rubble', 'statue2', 'rubble2', 'grind', 'crate'], center: ['statuePlat'], corner: ['rubble', 'bucket'] },
+  'Reading Room': { floor: 'wood2', wall: ['bookshelf', 'bookshelf2', 'fireplace', 'bookshelf3', 'bookshelf'], group: { t: ['tEnd'], seats: ['armchair', 'armchair2'], top: ['books', 'candles', 'inkwell'], rug: 'rug', max: 3 }, corner: ['lampStand', 'plant3', 'globeS'] },
+  'Smithy': { floor: 'stone', wall: ['firepit', 'rack', 'shelf', 'armor', 'firewood', 'barrel3'], center: ['anvil', 'grind'], corner: ['bucket', 'firewood', 'barrel'] },
+  'Stables': { floor: 'stone', wall: ['sacks', 'bucket', 'wicker', 'barrel'], corner: ['sacks', 'bucket'], free: ['horse', 'horse2', 'foal', 'goat'] },
+  'Stage and Music Hall': { floor: 'wood', wall: ['piano', 'lampStand', 'shelf', 'lampStand', 'keg'], center: ['chair', 'chair2', 'chair', 'chair2', 'chair', 'chair', 'chair2', 'chair'], rows: true, corner: ['candleStand', 'plant2'] },
+  'Tailor and Laundry': { floor: 'wood2', wall: ['loom', 'spinning', 'washtub', 'clothing', 'canvas', 'tub', 'wardrobe'], center: ['tCover'], top: ['papers', 'scroll'], corner: ['wicker', 'bucket'] },
+  'Training Yard': { floor: 'stone', wall: ['rack', 'rack2', 'barrel', 'armor', 'bench'], center: ['rug3'], corner: ['barrel2', 'bucket'] },
+  "Alchemist's Laboratory": { floor: 'stone', wall: ['shelf', 'cauldron', 'bookshelf', 'shelf2', 'jars', 'brazier'], center: ['tRect', 'tRect2'], top: ['jars', 'crystal', 'skull', 'candles', 'scroll'], corner: ['barrel', 'pot2', 'candleStand'] },
+  'Arcane Greenhouse': { floor: 'stone', wall: ['plant3', 'pot3', 'plant', 'pot2', 'plant2', 'flowers2'], center: ['armillary', 'thTable'], top: ['flowers', 'jars'], corner: ['brazier', 'plant3'] },
+  'Brewery and Distillery': { floor: 'stone', wall: ['keg', 'cratesbarrels', 'shelfL', 'keg', 'sacks'], center: ['cauldron', 'barrel', 'barrel2', 'barrel3'], top: ['bottle'], corner: ['barrel', 'sacks', 'firewood'] },
+  'Enchanting Sanctum': { floor: 'wood2', wall: ['bookshelf2', 'shelf', 'candleStand', 'chestGold', 'bookshelf3'], center: ['orrery'], group: { t: ['tRound2'], seats: ['stoolC'], top: ['crystal', 'scroll', 'candles'], rug: 'rug3', max: 1 }, corner: ['candleStand', 'lampStand'] },
+  'Infirmary and Bathhouse': { floor: 'wood2', wall: ['cot', 'sidetable', 'cot', 'shelf', 'cot', 'bathS'], center: ['tRect'], top: ['jars', 'bottle', 'papers'], corner: ['bucket', 'lantern', 'plant'] },
+  'Library and Scriptorium': { floor: 'wood2', wall: ['bookshelf', 'bookshelf2', 'bookshelf3', 'bookshelf', 'writing'], group: { t: ['tRect', 'desk'], seats: ['chair', 'chair2'], top: ['books', 'inkwell', 'scrolls', 'papers', 'candles'], rug: 'rug2', max: 4 }, corner: ['globe', 'lampStand'] },
+  'Magical Engineering Workshop': { floor: 'stone', wall: ['shelf', 'telescope', 'shelf2', 'anvil', 'crate'], center: ['orreryL', 'tLong'], top: ['hammer', 'papers', 'globeS'], corner: ['brazier', 'crate2'] },
+  'Shrine': { floor: 'stone', wall: ['thShrine', 'candleStand', 'idol', 'candleStand', 'plant2'], center: ['thCushion', 'thCushion2', 'thCushion', 'thCushion2'], rows: true, corner: ['thCandle', 'plant'] },
+  'Smithy (advanced)': { floor: 'stone', wall: ['firepit', 'rack', 'armorG', 'rack2', 'shelf', 'firewood'], center: ['anvil', 'grind', 'anvil'], corner: ['bucket', 'barrel', 'brazier'] },
+  'Stables and Menagerie': { floor: 'stone', wall: ['cage', 'sacks', 'bucket', 'wicker'], corner: ['sacks'], free: ['griffon', 'horse', 'wyvern', 'cockatrice', 'horse2'] },
+  'Training Hall and Armory': { floor: 'wood', wall: ['rack', 'armor', 'rack2', 'armorG', 'chestSteel', 'bench'], center: ['rug', 'rug2'], corner: ['barrel', 'brazier'] },
+  'Vault of Stillness': { floor: 'stone', wall: ['chestGold', 'chestSteel', 'lockbox', 'shelf', 'chestGold'], center: ['statuePlat'], corner: ['candleStand'] },
+  'War Room and Scrying Hall': { floor: 'wood2', wall: ['bookshelf', 'telescope', 'armor', 'shelf', 'chestSteel'], group: { t: ['tCover2'], seats: ['chair', 'throne'], top: ['papers', 'crystal', 'scroll', 'candles'], rug: 'rug', max: 1 }, center: ['crystalBall'], corner: ['lampStand', 'globe'] },
+  'Waystone Gate': { floor: 'stone', wall: ['candleStand', 'statue', 'candleStand'], center: ['statuePlat'], corner: ['brazier'] },
+  'Artisan\'s Hall': { floor: 'wood', wall: ['loom', 'shelf', 'ovenS', 'canvas', 'spinning', 'grind'], center: ['tLong', 'tRect'], top: ['hammer', 'jars', 'papers'], corner: ['crate', 'barrel'] },
+};
+const ALIAS = { 'Infirmary': 'Infirmary and Bathhouse', 'Library': 'Library and Scriptorium' };
+
+export function recipeFor(room) {
+  if (room.type === 'facility') { const n = room.facility?.name || room.name; return R[n] || R[ALIAS[n]] || R["Artisan's Hall"]; }
+  return R[room.type] || null;
+}
+
+function rng(seed) { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const size = (id, rot) => { const s = SIZES[id] || [1, 1]; return rot % 180 ? [s[1], s[0]] : [s[0], s[1]]; };
+
+export function layoutRoom(room) {
+  const rec = recipeFor(room); if (!rec) return null;
+  const { w: W, h: H } = room, r = rng(room.id + W + 'x' + H);
+  const items = [], seats = [], tables = [];
+  // occupancy on a quarter-cell grid
+  const Q = 4, gw = Math.round(W * Q), gh = Math.round(H * Q), occ = new Uint8Array(gw * gh);
+  const free = (x, y, w, h) => { if (x < 0 || y < 0 || x + w > W + 1e-6 || y + h > H + 1e-6) return false; for (let j = Math.floor(y * Q); j < Math.ceil((y + h) * Q); j++) for (let i = Math.floor(x * Q); i < Math.ceil((x + w) * Q); i++) if (occ[j * gw + i]) return false; return true; };
+  const mark = (x, y, w, h, v = 1) => { for (let j = Math.max(0, Math.floor(y * Q)); j < Math.min(gh, Math.ceil((y + h) * Q)); j++) for (let i = Math.max(0, Math.floor(x * Q)); i < Math.min(gw, Math.ceil((x + w) * Q)); i++) occ[j * gw + i] = v; };
+  const put = (id, x, y, rot = 0, layer = 1, block = true) => { const [w, h] = size(id, rot); items.push({ id, x: room.x + x, y: room.y + y, w, h, rot, layer }); if (block) mark(x, y, w, h); return { x, y, w, h }; };
+  // keep the doorway and a path in front of it clear
+  const door = room.door || 'bottom', D = 1.6, DZ = 1.1;
+  if (door === 'bottom') mark(W / 2 - D / 2 - 0.3, H - DZ, D + 0.6, DZ);
+  if (door === 'top') mark(W / 2 - D / 2 - 0.3, 0, D + 0.6, DZ);
+  if (door === 'left') mark(0, H / 2 - D / 2 - 0.3, DZ, D + 0.6);
+  if (door === 'right') mark(W - DZ, H / 2 - D / 2 - 0.3, DZ, D + 0.6);
+
+  // the hall's bar runs along the right wall
+  if (rec.bar && W >= 8) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
+    const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.6, 0, p.w + 0.7, p.h + 0.7);
+    put('keg', W - size('keg', 90)[0] - 0.1, p.h + 0.9, 90);
+  }
+
+  // walls: one-of-a-kind pieces (hearth, bed, altar...) go first, centred on a wall away from the door;
+  // the rest are cycled along every wall, flush and facing into the room
+  const ONCE = /^(fireplace|firepit|oven$|bed|bunk|cot$|piano|thShrine|altar|loom|spinning|bathO|bathL|cauldron|orrery|billiards|idol|telescope|desk|writing|cage)/;
+  const wallList = rec.wall || [];
+  const anchors = wallList.filter((id) => ONCE.test(id) && !/^cot$/.test(id));
+  const fillers = wallList.filter((id) => !anchors.includes(id));
+  const walls = [['top', 0], ['left', 270], ['right', 90], ['bottom', 180]].filter(([sd]) => sd !== door);
+  const wallBox = (side, rot, id, pos) => {
+    const [w, h] = size(id, rot);
+    if (side === 'top') return [pos, 0.08, w, h]; if (side === 'bottom') return [pos, H - h - 0.08, w, h];
+    if (side === 'left') return [0.08, pos, w, h]; return [W - w - 0.08, pos, w, h];
+  };
+  anchors.forEach((id, i) => {
+    for (let k = 0; k < walls.length; k++) {
+      const [side, rot] = walls[(i + k) % walls.length]; const [w, h] = size(id, rot);
+      const len = side === 'top' || side === 'bottom' ? W : H, along = side === 'top' || side === 'bottom' ? w : h;
+      const [x, y] = wallBox(side, rot, id, (len - along) / 2);
+      if (free(x, y, w, h)) { put(id, x, y, rot); break; }
+    }
+  });
+  let wi = 0; const used = {};
+  for (const [side, rot] of walls) {
+    const len = side === 'top' || side === 'bottom' ? W : H;
+    let pos = 0.2 + r() * 0.3, tries = 0;
+    while (pos < len - 0.5 && tries++ < 60 && fillers.length) {
+      const id = fillers[wi % fillers.length];
+      if ((used[id] || 0) >= Math.max(2, Math.round((W + H) / 8))) { wi++; if (tries > 50) break; continue; }
+      const [x, y, w, h] = wallBox(side, rot, id, pos);
+      const along = side === 'top' || side === 'bottom' ? w : h;
+      if (pos + along > len - 0.1) { wi++; if (tries > 50) break; continue; }
+      if (free(x, y, w, h)) { put(id, x, y, rot); used[id] = (used[id] || 0) + 1; wi++; pos += along + 0.5 + r() * 1.2; } else pos += 0.25;
+    }
+  }
+
+  // corners
+  for (const [cx, cy] of [[0.1, 0.1], [W - 0.1, 0.1], [0.1, H - 0.1], [W - 0.1, H - 0.1]]) {
+    if (!rec.corner?.length) break;
+    const id = rec.corner[Math.floor(r() * rec.corner.length)]; const [w, h] = size(id, 0);
+    const x = cx < W / 2 ? cx : cx - w, y = cy < H / 2 ? cy : cy - h;
+    if (free(x, y, w, h)) put(id, x, y, 0);
+  }
+
+  // middle: inner box away from walls
+  const m = Math.min(1.4, Math.min(W, H) * 0.2), ix = m, iy = m, iw = W - 2 * m , ih = H - 2 * m;
+  if (iw > 0.8 && ih > 0.8) {
+    // rows of benches / chairs / cushions facing the top wall (chapel, stage, shrine)
+    if (rec.rows) {
+      const piece = rec.center[0], [pw, ph] = size(piece, 0);
+      for (let y = iy + 0.4; y + ph <= iy + ih; y += ph + 0.7) for (let x = ix; x + pw <= ix + iw; x += pw + 0.5) { if (free(x, y, pw, ph)) { const p = put(rec.center[Math.floor(r() * rec.center.length)], x, y, 0); seats.push({ x: room.x + p.x + p.w / 2, y: room.y + p.y + p.h / 2 }); } }
+    } else {
+      // furniture groups: a table with seats round it, tiled over whatever middle is left
+      const gp = rec.group;
+      if (gp) {
+        let placed = 0;
+        const t0 = gp.t[0], [tw0, th0] = size(t0, 0), cellW = tw0 + (gp.gap ?? 1.5), cellH = th0 + (gp.gap ?? 1.5);
+        const cols = Math.max(1, Math.floor(iw / cellW)), rows = Math.max(1, Math.floor(ih / cellH));
+        const offx = ix + (iw - cols * cellW) / 2, offy = iy + (ih - rows * cellH) / 2;
+        for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
+          if (placed >= (gp.max || 99)) break;
+          const t = gp.t[(gx + gy) % gp.t.length], [tw, th] = size(t, 0);
+          const cx = offx + (gx + 0.5) * cellW + (r() - 0.5) * 0.4, cy = offy + (gy + 0.5) * cellH + (r() - 0.5) * 0.4;
+          const tx = cx - tw / 2, ty = cy - th / 2;
+          if (!free(tx - 0.3, ty - 0.3, tw + 0.6, th + 0.6)) continue;
+          if (gp.rug) { const [rw, rh] = size(gp.rug, 0); items.push({ id: gp.rug, x: room.x + cx - rw / 2, y: room.y + cy - rh / 2, w: rw, h: rh, rot: 0, layer: 0 }); }
+          tables.push(put(t, tx, ty, 0)); placed++;
+          const seat = gp.seats[Math.floor(r() * gp.seats.length)];
+          const ring = [[0, -1, 180], [0, 1, 0], [-1, 0, 90], [1, 0, 270]];
+          for (const [dx, dy, rot] of ring) {
+            const s = dx === 0 && tw > 1.6 ? [[-tw / 4], [tw / 4]] : [[0]];
+            for (const [o] of s) {
+              const [sw, sh] = size(seat, rot);
+              const sx = cx + dx * (tw / 2 + sw / 2 + 0.05) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th / 2 + sh / 2 + 0.05) - sh / 2;
+              if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); }
+            }
+          }
+        }
+      }
+      // single showpieces, spread across the middle
+      let singles = (rec.center || []).slice();
+      // bigger rooms get more of the working pieces (not rugs or chandeliers)
+      const extra = Math.max(0, Math.round((iw * ih) / 16) - singles.length);
+      for (let k = 0; k < extra; k++) { const pool = singles.filter((id) => !/^rug|chandelier|orreryL|armillary|statuePlat|billiards|bathL/.test(id)); if (pool.length) singles.push(pool[k % pool.length]); }
+      if (rec.fill) { // storage: stack the floor with goods in loose rows
+        for (let y = iy - 0.4; y < iy + ih; y += 0.9) for (let x = ix - 0.4; x < ix + iw; x += 0.9 + r() * 0.3) { const id = singles[Math.floor(r() * singles.length)]; const [w, h] = size(id, 0); if (r() < 0.85 && free(x, y, w, h)) put(id, x, y, [0, 90][Math.floor(r() * 2)] && 0); }
+      } else if (singles.length) {
+        const n = singles.length, cols = Math.min(n, Math.max(1, Math.floor(iw / 2.2)));
+        singles.forEach((id, i) => {
+          const [w, h] = size(id, 0); const col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(n / cols);
+          const x = ix + (col + 0.5) * iw / cols - w / 2, y = iy + (row + 0.5) * ih / rows - h / 2;
+          const big = w * h > 2 || /^rug|chandelier/.test(id);
+          if (/^rug/.test(id)) items.push({ id, x: room.x + x, y: room.y + y, w, h, rot: 0, layer: 0 });
+          else if (/chandelier/.test(id)) items.push({ id, x: room.x + x, y: room.y + y, w, h, rot: 0, layer: 3 });
+          else {
+            for (const [ox, oy] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1], [0, -1], [1.6, 1.2], [-1.6, 1.2], [1.6, -1.2], [-1.6, -1.2], [2.4, 0], [-2.4, 0]]) {
+              if (free(x + ox, y + oy, w, h)) { const p = put(id, x + ox, y + oy, 0); if (/^t[A-Z]|thTable|billiards/.test(id)) tables.push(p); break; }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  // small things on tables and counters
+  const top = rec.top || rec.group?.top || [];
+  for (const t of tables) for (let k = 0; k < Math.max(1, Math.round(t.w * t.h * 1.2)); k++) {
+    if (!top.length) break; const id = top[Math.floor(r() * top.length)]; const [w, h] = size(id, 0);
+    if (w > t.w * 0.9 || h > t.h * 0.9) continue;
+    items.push({ id, x: room.x + t.x + 0.05 + r() * (t.w - w - 0.1), y: room.y + t.y + 0.05 + r() * (t.h - h - 0.1), w, h, rot: 0, layer: 2 });
+  }
+  // loose animals and the like
+  for (const id of rec.free || []) {
+    for (let k = 0; k < 12; k++) { const rot = [0, 90, 180, 270][Math.floor(r() * 4)]; const [w, h] = size(id, rot); const x = 0.6 + r() * (W - w - 1.2), y = 0.6 + r() * (H - h - 1.2); if (free(x, y, w, h)) { put(id, x, y, rot); break; } }
+  }
+  items.sort((a, b) => a.layer - b.layer);
+  return { floor: rec.floor, items, seats };
+}
+
+// ---- drawing ----
+const IMG = {}; let loading = null;
+export function decorImage(id) {
+  if (typeof Image === 'undefined') return null;
+  if (!IMG[id]) { const im = new Image(); im.src = `/assets/decor/${id}.webp`; im.onload = () => { im.ready = true; DecorEvents.onload?.(); }; IMG[id] = im; }
+  return IMG[id].ready ? IMG[id] : null;
+}
+export const DecorEvents = { onload: null };
+const PAT = {};
+export function drawDecorFloor(g, room, floor, cell) {
+  const im = decorImage('floor-' + floor); if (!im) return false;
+  const tiles = SIZES['floor-' + floor][0];
+  if (!PAT[floor]) PAT[floor] = g.createPattern(im, 'repeat');
+  const pat = PAT[floor], k = (cell * tiles) / im.width;
+  pat.setTransform?.(new DOMMatrix([k, 0, 0, k, room.x * cell, room.y * cell]));
+  g.fillStyle = pat; g.fillRect(room.x * cell, room.y * cell, room.w * cell, room.h * cell);
+  return true;
+}
+export function drawDecorItems(g, layout, cell) {
+  for (const it of layout.items) {
+    const im = decorImage(it.id); if (!im) continue;
+    const x = it.x * cell, y = it.y * cell, w = it.w * cell, h = it.h * cell;
+    if (!it.rot) { g.drawImage(im, x, y, w, h); continue; }
+    g.save(); g.translate(x + w / 2, y + h / 2); g.rotate((it.rot * Math.PI) / 180);
+    const [iw, ih] = it.rot % 180 ? [h, w] : [w, h]; g.drawImage(im, -iw / 2, -ih / 2, iw, ih); g.restore();
+  }
+}

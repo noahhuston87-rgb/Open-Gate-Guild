@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Decor preview</title>
+<style>body{margin:0;background:#24170e;color:#e6d5ae;font:16px Georgia} h2{margin:10px 16px;font-size:18px} .wrap{display:flex;flex-wrap:wrap;gap:10px;padding:10px} figure{margin:0;background:#e6d5ae;padding:8px} figcaption{color:#2a1f16;font-weight:bold;margin-top:4px}</style>
+<div class="wrap" id="w"></div>
+<script type="module">
+import { layoutRoom, drawDecorFloor, drawDecorItems, decorImage } from './js/decor.js';
+const q = new URLSearchParams(location.search), C = +(q.get('cell') || 34);
+const list = JSON.parse(decodeURIComponent(q.get('rooms')));
+const figs = list.map(([type, name, w, h, door]) => {
+  const room = { id: name || type, x: 0, y: 0, w, h, type, facility: name ? { name } : null, door: door || 'bottom', name: name || type };
+  const f = document.createElement('figure'); const c = document.createElement('canvas'); c.width = w * C + 8; c.height = h * C + 8;
+  f.append(c); const cap = document.createElement('figcaption'); cap.textContent = `${name || type} (${w}×${h})`; f.append(cap); document.getElementById('w').append(f);
+  return { room, c };
+});
+function draw() {
+  for (const { room, c } of figs) {
+    const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 4, 4); const L = layoutRoom(room);
+    drawDecorFloor(g, room, L.floor, C); drawDecorItems(g, L, C);
+    g.strokeStyle = '#3d2818'; g.lineWidth = 5; g.strokeRect(0, 0, room.w * C, room.h * C);
+    g.fillStyle = '#e6d5ae'; const d = room.door; if (d === 'bottom') g.fillRect(room.w * C / 2 - C * 0.8, room.h * C - 4, C * 1.6, 8);
+  }
+}
+setInterval(draw, 300); draw();
+</script>
