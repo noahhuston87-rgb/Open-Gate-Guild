@@ -4,13 +4,15 @@ import { npcIdentity } from './names.js';
 import { rollLook, pickWealth } from '../public/js/regions.js';
 import { log, refreshTier } from './actions.js';
 
+// Guests order cheaper than their class allows and carry a purse (copper) they never spend past.
 const WEALTH = [
-  { id: 'poor', w: 22, food: [0, 2], drink: 0, room: -1 },
-  { id: 'modest', w: 34, food: [6], drink: 1, room: 0 },
-  { id: 'comfortable', w: 24, food: [7], drink: 2, room: 1 },
-  { id: 'wealthy', w: 14, food: [9], drink: 3, room: 2 },
-  { id: 'aristocratic', w: 6, food: [10], drink: 4, room: 3 },
+  { id: 'poor', w: 22, food: [0, 1], drink: 0, room: -1, purse: [3, 15] },
+  { id: 'modest', w: 34, food: [0, 1, 2], drink: 0, room: 0, purse: [15, 70] },
+  { id: 'comfortable', w: 24, food: [2, 4, 6], drink: 1, room: 0, purse: [50, 180] },
+  { id: 'wealthy', w: 14, food: [5, 6, 7], drink: 1, room: 1, purse: [150, 600] },
+  { id: 'aristocratic', w: 6, food: [7, 9], drink: 2, room: 2, purse: [500, 2000] },
 ];
+const rnd = (a, b) => a + Math.random() * (b - a);
 let PORTRAITS = {};
 export function setPortraits(m) { PORTRAITS = m || {}; }
 function pickPortrait(state, kin) {
@@ -40,7 +42,8 @@ function spawn(state) {
   const hostile = Math.random() < 0.06;
   const seat = seats[Math.floor(Math.random() * seats.length)];
   const tok = { id: uid('n'), floor: door.floor, x: door.x, y: door.y + 1.5, name: id.name, color: NPC_COLORS[Math.floor(Math.random() * NPC_COLORS.length)], owner: null, kind: 'npc',
-    npc: { ...id, look, portrait: pickPortrait(state, look.kin), wealth: wealth.id, hostile, state: 'arriving', seat, target: { x: door.x, y: door.y }, spent: 0 } };
+    npc: { ...id, look, portrait: pickPortrait(state, look.kin), wealth: wealth.id, hostile, state: 'arriving', seat, target: { x: door.x, y: door.y }, spent: 0,
+      purse: Math.round(rnd(wealth.purse[0], wealth.purse[1]) * (state.tavern.purse ?? 1)) } };
   if (hostile) {
     const dc = R.wardDC(state.inn), save = d20() + Math.floor(Math.random() * 4) - 1;
     if (save < dc) { log(state, `The Hearth Ward turns away ${tok.name} (${id.kin} ${id.job}), who meant the Inn harm. Wisdom save ${save} vs DC ${dc}.`, 'ward'); return; }
@@ -58,11 +61,19 @@ function pay(state, tok, item, cp) {
 
 function order(state, tok) {
   const w = WEALTH.find((x) => x.id === tok.npc.wealth);
+  const left = (tok.npc.purse ?? Infinity) - tok.npc.spent;
   const food = R.FOOD[w.food[Math.floor(Math.random() * w.food.length)]];
-  const rank = Math.min(w.drink + (Math.random() < 0.2 ? 1 : 0), state.tavern.drinkMax);
-  const drink = R.DRINKS[Math.max(0, rank)];
-  const bottle = w.drink >= 3 && Math.random() < 0.3;
-  pay(state, tok, `${food.name.toLowerCase()} and a ${drink.tier.toLowerCase()} ${bottle ? 'bottle' : 'mug'}`, food.cp + (bottle ? drink.bottle : drink.glass));
+  const drink = R.DRINKS[Math.max(0, Math.min(w.drink, state.tavern.drinkMax))];
+  const wantFood = Math.random() < 0.6;
+  // Cheapest sensible order that fits what's left in the purse.
+  const options = [
+    wantFood && { what: `${food.name.toLowerCase()} and a ${drink.tier.toLowerCase()} mug`, cp: food.cp + drink.glass },
+    wantFood && { what: food.name.toLowerCase(), cp: food.cp },
+    { what: `a ${drink.tier.toLowerCase()} mug`, cp: drink.glass },
+    { what: 'a common mug', cp: R.DRINKS[0].glass },
+  ].filter((o) => o && o.cp <= left);
+  if (!options.length) { tok.npc.orderAt = null; tok.npc.leaveAt = Math.min(tok.npc.leaveAt, gameNow(state) + 5); return; }
+  const o = options[0]; pay(state, tok, o.what, o.cp);
 }
 
 function freeRoom(state, quality) {
@@ -109,7 +120,18 @@ export function tick(state, dtSec) {
   if (t.open && !state.inn.dead) {
     const hour = state.clock.minute / 60;
     const night = hour >= 23 || hour < 7 ? 0.2 : (hour >= 17 && hour < 22 ? 1.6 : 1);
-    if (Math.random() < (t.rate * night * gm) / 60) spawn(state);
+    // Random crowd: every in-game hour roll a new pace between the DM's min and max, with the odd rush or dead hour.
+    const hourKey = Math.floor(gameNow(state) / 60);
+    if (t.crowdHour !== hourKey) {
+      t.crowdHour = hourKey;
+      const lo = t.rateMin ?? 0, hi = Math.max(lo, t.rateMax ?? t.rate ?? 4), roll = Math.random();
+      t.crowd = roll < 0.1 ? 0 : roll > 0.88 ? hi * 2 : rnd(lo, hi);
+      t.crowdNote = roll < 0.1 ? 'dead quiet' : roll > 0.88 ? 'a rush' : 'normal';
+    }
+    if (Math.random() < ((t.crowd ?? t.rate) * night * gm) / 60) {
+      spawn(state);
+      if (Math.random() < 0.25) for (let i = Math.floor(rnd(1, 3.99)); i > 0; i--) spawn(state); // groups arrive together
+    }
   }
 
   // NPC movement and behaviour
@@ -125,16 +147,17 @@ export function tick(state, dtSec) {
       n.target = null;
     }
     if (n.state === 'arriving') { n.state = 'toSeat'; n.target = n.seat; }
-    else if (n.state === 'toSeat') { n.state = 'seated'; n.orderAt = now + 2 + Math.random() * 8; n.leaveAt = now + 30 + Math.random() * 90; }
+    else if (n.state === 'toSeat') { n.state = 'seated'; n.orderAt = now + 2 + Math.random() * 8; n.leaveAt = now + rnd(t.stayMin ?? 30, Math.max(t.stayMin ?? 30, t.stayMax ?? 120)); }
     else if (n.state === 'seated') {
       if (n.orderAt && now >= n.orderAt) { order(state, tok); n.orderAt = Math.random() < 0.35 ? now + 20 + Math.random() * 30 : null; }
       if (now >= n.leaveAt) {
         const w = WEALTH.find((x) => x.id === n.wealth);
         const late = state.clock.minute >= 19 * 60 || state.clock.minute < 6 * 60;
-        const room = w.room >= 0 && Math.random() < (late ? 0.7 : 0.25) ? freeRoom(state, Math.min(2, w.room)) : null;
+        const canPay = w.room >= 0 && (n.purse ?? Infinity) - n.spent >= R.ROOM_RATES[Math.min(3, w.room)].cp;
+        const room = canPay && Math.random() < (late ? 0.6 : 0.2) ? freeRoom(state, Math.min(2, w.room)) : null;
         if (room) {
           const rate = R.ROOM_RATES[Math.min(3, w.room)];
-          state.inn.coin += rate.cp; state.stats.revenueToday += rate.cp; state.stats.nightsRented++;
+          state.inn.coin += rate.cp; state.stats.revenueToday += rate.cp; state.stats.nightsRented++; n.spent += rate.cp;
           const checkout = (state.clock.day) * 1440 + 8 * 60 + (state.clock.minute < 8 * 60 ? -1440 : 0);
           room.occupant = { name: tok.name, until: Math.max(checkout, now + 60), token: tok.id };
           log(state, `${tok.name} rents ${room.name} for the night and pays ${R.money(rate.cp)}.`, 'coin');

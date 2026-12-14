@@ -46,7 +46,12 @@ const ownerOnly = new Set(['setInn', 'feed', 'buy', 'newDay', 'room.add', 'room.
 export const handlers = {
   setInn(s, { field, value }) {
     const num = ['level', 'conMod', 'classLevel', 'pb'];
+    const big = ['bank', 'lifetime', 'fedToday', 'coin', 'reagents', 'mendingPool'];
     if (num.includes(field)) s.inn[field] = Math.max(field === 'conMod' ? -5 : 1, Math.min(30, Number(value) || 0));
+    else if (big.includes(field)) s.inn[field] = Math.max(0, Number(value) || 0);
+    else if (field === 'day') s.clock.day = Math.max(1, Math.floor(Number(value) || 1));
+    else if (field === 'hour') s.clock.minute = Math.max(0, Math.min(1439, Math.round((Number(value) || 0) * 60)));
+    else if (['served', 'nightsRented', 'revenueToday'].includes(field)) s.stats[field] = Math.max(0, Math.floor(Number(value) || 0));
     else if (['name', 'ownerName'].includes(field)) s.inn[field] = String(value).slice(0, 60);
     else return 'Unknown field';
     refreshTier(s);
@@ -165,6 +170,7 @@ export const handlers = {
   'item.remove'(s, { id }) { s.items = s.items.filter((x) => x.id !== id); },
   'tavern.set'(s, patch) {
     for (const k of ['open', 'rate', 'speed', 'drinkMax', 'paused', 'region', 'district']) if (k in patch) s.tavern[k] = patch[k];
+    for (const k of ['rateMin', 'rateMax', 'stayMin', 'stayMax', 'purse']) if (k in patch) { s.tavern[k] = Math.max(0, Number(patch[k]) || 0); s.tavern.crowdHour = null; }
     if (patch.region && REGIONS[patch.region]) log(s, `The Inn now opens onto ${REGIONS[patch.region].name.toLowerCase()}. ${REGIONS[patch.region].note}`, 'info');
     if (patch.district && DISTRICTS[patch.district]) log(s, `The front door faces the ${DISTRICTS[patch.district].name.toLowerCase()}.`, 'info');
     if ('open' in patch) log(s, patch.open ? 'The sign flips to OPEN. The doors swing wide.' : 'The sign flips to CLOSED.', 'info');

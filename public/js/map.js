@@ -100,8 +100,8 @@ export class InnMap {
         d.t.x = p.x - d.offx; d.t.y = p.y - d.offy; this.disp.set(d.t.id, { x: d.t.x, y: d.t.y });
         const now = performance.now(); if (now - d.last > 60) { d.last = now; this.api.send('token.move', { id: d.t.id, x: d.t.x, y: d.t.y }); }
       }
-      if (d.kind === 'room') { d.r.x = Math.round(d.ox + p.x - d.sx); d.r.y = Math.round(d.oy + p.y - d.sy); }
-      if (d.kind === 'resize') { d.r.w = Math.max(2, Math.round(d.ow + p.x - d.sx)); d.r.h = Math.max(2, Math.round(d.oh + p.y - d.sy)); }
+      if (d.kind === 'room') { d.r.x = d.ox + p.x - d.sx; d.r.y = d.oy + p.y - d.sy; } // smooth while dragging, snaps on drop
+      if (d.kind === 'resize') { d.r.w = Math.max(2, d.ow + p.x - d.sx); d.r.h = Math.max(2, d.oh + p.y - d.sy); }
     });
     const up = () => {
       const d = this.drag; this.drag = null; c.classList.remove('dragging'); if (!d) return;
@@ -111,9 +111,24 @@ export class InnMap {
         // Hold the dropped token still until the server's echo of the drag has caught up.
         this.settle = { id: d.t.id, x, y, until: performance.now() + 700 };
       }
-      if (d.kind === 'room' && (d.r.x !== d.ox || d.r.y !== d.oy)) this.api.send('room.update', { id: d.r.id, patch: { x: d.r.x, y: d.r.y } });
-      if (d.kind === 'resize') this.api.send('room.update', { id: d.r.id, patch: { w: d.r.w, h: d.r.h } });
+      if (d.kind === 'room') { d.r.x = Math.round(d.r.x); d.r.y = Math.round(d.r.y); if (d.r.x !== d.ox || d.r.y !== d.oy) this.api.send('room.update', { id: d.r.id, patch: { x: d.r.x, y: d.r.y } }); }
+      if (d.kind === 'resize') { d.r.w = Math.round(d.r.w); d.r.h = Math.round(d.r.h); this.api.send('room.update', { id: d.r.id, patch: { w: d.r.w, h: d.r.h } }); }
     };
+    // Arrow keys: in edit mode move the selected room (Shift+arrows resizes it); otherwise step your own token.
+    window.addEventListener('keydown', (e) => {
+      const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!k || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || !this.state) return;
+      if (this.edit && this.role === 'owner') {
+        const r = this.rooms().find((x) => x.id === this.selected); if (!r) return;
+        e.preventDefault();
+        if (e.shiftKey) { r.w = Math.max(2, r.w + k[0]); r.h = Math.max(2, r.h + k[1]); this.api.send('room.update', { id: r.id, patch: { w: r.w, h: r.h } }); }
+        else { r.x += k[0]; r.y += k[1]; this.api.send('room.update', { id: r.id, patch: { x: r.x, y: r.y } }); }
+        this.api.onSelect(r); return;
+      }
+      const t = this.tokens().find((x) => (this.role === 'owner' ? x.owner === 'owner' : x.owner === this.playerId)); if (!t) return;
+      e.preventDefault(); const step = e.shiftKey ? 2 : 0.5;
+      t.x += k[0] * step; t.y += k[1] * step; this.api.send('token.move', { id: t.id, x: t.x, y: t.y });
+    });
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   }
 

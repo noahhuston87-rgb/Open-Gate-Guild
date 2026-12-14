@@ -24,7 +24,7 @@ export function freshState() {
       bank: 0, lifetime: 0, fedToday: 0, peakTier: 1, bought: {}, coin: 0, reagents: 10, mendingPool: 100,
       dead: false, strain: false,
     },
-    tavern: { open: false, rate: 3, speed: 1, drinkMax: 3, paused: false, region: 'crossroads', district: 'common' },
+    tavern: { open: false, rate: 3, speed: 1, drinkMax: 3, paused: false, region: 'crossroads', district: 'common', rateMin: 1, rateMax: 5, stayMin: 30, stayMax: 120, purse: 1 },
     clock: { day: 1, minute: 8 * 60 },
     floors, rooms,
     tokens: [{ id: 't_owner', floor: 'f_ground', x: 17.5, y: 14.5, name: 'Sash Gate', color: '#3b4f66', owner: 'owner', kind: 'gm' }],

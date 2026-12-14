@@ -184,6 +184,7 @@ function bindGlobal() {
     const el = e.target;
     if (el.dataset.inn) send('setInn', { field: el.dataset.inn, value: el.type === 'number' ? +el.value : el.value });
     if (el.id === 'tavRate') send('tavern.set', { rate: +el.value });
+    if (el.dataset.tav) send('tavern.set', { [el.dataset.tav]: +el.value });
     if (el.id === 'tavDrink') send('tavern.set', { drinkMax: +el.value });
     if (el.id === 'tavRegion') send('tavern.set', { region: el.value });
     if (el.id === 'tavDistrict') send('tavern.set', { district: el.value });
@@ -320,6 +321,13 @@ function innHTML() {
   <div class="row" style="margin-top:6px"><label>Owner<input type="text" data-inn="ownerName" value="${esc(S.inn.ownerName)}"></label><label>Level<input type="number" data-inn="level" value="${S.inn.level}" min="1" max="30"></label></div>
   <div class="row" style="margin-top:6px"><label>Con mod<input type="number" data-inn="conMod" value="${S.inn.conMod}"></label><label>Class level<input type="number" data-inn="classLevel" value="${S.inn.classLevel}"></label><label>Prof. bonus<input type="number" data-inn="pb" value="${S.inn.pb}"></label></div>
   <p class="muted">Ward DC = Con modifier + level in one class + proficiency bonus.</p>
+  <h3>Edit the numbers</h3>
+  <p class="muted">Set any count directly. Coin is in copper (100 cp = 1 gp).</p>
+  <div class="row"><label>Embers banked<input type="number" min="0" data-inn="bank" value="${Math.floor(S.inn.bank)}"></label><label>Lifetime Embers<input type="number" min="0" data-inn="lifetime" value="${Math.floor(S.inn.lifetime)}"></label></div>
+  <div class="row" style="margin-top:6px"><label>Fed today<input type="number" min="0" data-inn="fedToday" value="${Math.floor(S.inn.fedToday)}"></label><label>Coin (cp)<input type="number" min="0" data-inn="coin" value="${Math.floor(S.inn.coin)}"></label></div>
+  <div class="row" style="margin-top:6px"><label>Reagents<input type="number" min="0" data-inn="reagents" value="${Math.floor(S.inn.reagents)}"></label><label>Mending pool<input type="number" min="0" data-inn="mendingPool" value="${Math.floor(S.inn.mendingPool)}"></label></div>
+  <div class="row" style="margin-top:6px"><label>Day<input type="number" min="1" data-inn="day" value="${S.clock.day}"></label><label>Hour (0–23.9)<input type="number" min="0" max="23.9" step="0.5" data-inn="hour" value="${(S.clock.minute / 60).toFixed(1)}"></label></div>
+  <div class="row" style="margin-top:6px"><label>Guests served<input type="number" min="0" data-inn="served" value="${S.stats.served}"></label><label>Nights rented<input type="number" min="0" data-inn="nightsRented" value="${S.stats.nightsRented}"></label></div>
   ${(() => { const tk = S.tokens.find((t) => t.owner === 'owner'); return tk ? `<h3>Your token</h3><div class="row"><span style="flex:none">${tk.image ? `<img src="${tk.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Portrait for ${esc(tk.name)}<input type="file" accept="image/*" data-portrait="${tk.id}"></label></div>` : ''; })()}
   <h3>App</h3>
   ${(() => { const u = S.update || {}; return `<p>Version <b>${esc(u.current || '?')}</b>${u.available ? ` · <b>${esc(u.latest)}</b> is available` : u.latest ? ' · up to date' : ''}${u.status === 'checking' ? ' · checking…' : ''}${u.error && u.status === 'error' ? ` · ${esc(u.error)}` : ''}</p>
@@ -398,7 +406,11 @@ function tavernHTML() {
   <p class="muted">${esc(REGIONS[S.tavern.region]?.note || '')}</p>
   <label style="display:block">District<select id="tavDistrict">${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}" ${S.tavern.district === k ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label>
   <p class="muted">The district sets how rich the walk-ins are. Richer guests order finer food and drink and take better rooms.</p>
-  <label style="display:block;margin-top:10px">Travelers per hour: <b>${S.tavern.rate}</b><input type="range" id="tavRate" min="0" max="12" value="${S.tavern.rate}" style="width:100%"></label>
+  <h3>Who comes and goes</h3>
+  <p class="muted">Each in-game hour rolls a random crowd between these. Sometimes it's dead quiet, sometimes there's a rush, and some guests come in groups. Right now: ${(S.tavern.crowd ?? 0).toFixed(1)} per hour (${esc(S.tavern.crowdNote || 'normal')}).</p>
+  <div class="row"><label>Fewest travelers per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMin" value="${S.tavern.rateMin ?? 1}"></label><label>Most travelers per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMax" value="${S.tavern.rateMax ?? 5}"></label></div>
+  <div class="row" style="margin-top:6px"><label>Shortest stay (min)<input type="number" min="5" max="600" data-tav="stayMin" value="${S.tavern.stayMin ?? 30}"></label><label>Longest stay (min)<input type="number" min="5" max="600" data-tav="stayMax" value="${S.tavern.stayMax ?? 120}"></label></div>
+  <label style="display:block;margin-top:6px">Guest purses (1 = normal, 0.5 = half the money)<input type="number" min="0" max="20" step="0.1" data-tav="purse" value="${S.tavern.purse ?? 1}"></label>
   <label style="display:block;margin-top:6px">Finest drink on tap<select id="tavDrink">${R.DRINKS.map((d) => `<option value="${d.rank}" ${S.tavern.drinkMax === d.rank ? 'selected' : ''}>${d.tier} (brewing check ${d.check})</option>`).join('')}</select></label>
   <h3>Guests inside (${npcs.length})</h3>
   <ul class="list guests">${npcs.slice(-12).reverse().map((t) => `<li><img src="${t.npc.portrait || face(t.npc.look)}" alt="" width="44" height="44"><div class="grow"><b>${esc(t.name)}</b>${t.npc.marked ? ' <span style="color:#b2382b">· Criminal\'s Mark</span>' : ''}<small>${esc(t.npc.wealth)} ${esc(t.npc.kin)} ${esc(t.npc.job)} · spent ${R.money(t.npc.spent)}</small></div></li>`).join('') || '<li class="muted">Nobody yet. Flip the sign to Open.</li>'}</ul>
