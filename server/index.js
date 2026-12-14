@@ -55,39 +55,26 @@ function openInvite() {
   state.invite = { status: 'starting', url: null }; broadcast();
   startTunnel(PORT, (inv) => {
     state.invite = inv; broadcast();
-    if (inv.status === 'on') { console.log('Invite link: ' + inv.url); setTimeout(refreshShot, 4000); }
+    if (inv.status === 'on') console.log('Invite link: ' + inv.url);
   }, (line) => console.log(line));
 }
 
 // ---- Public quest board (read-only, safe to share; Discord shows a preview of the open jobs) ----
 const escH = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// A picture of the board for Discord's link preview, taken with headless Brave and kept for 30 s.
-let shot = { at: 0, key: '', busy: null };
-const boardKey = () => (state.quests || []).map((q) => q.id + q.status + q.title).join('|');
-function takeShot() {
-  const brave = findBrave(); if (!brave) return Promise.reject(new Error('no brave'));
-  const out = path.join(DATA_DIR, 'board.png');
-  return new Promise((resolve, reject) => {
-    const p = spawn(brave, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${path.join(DATA_DIR, 'shot-profile')}`,
-      `--screenshot=${out}`, '--window-size=1200,630', `http://127.0.0.1:${PORT}/board?card=1`], { windowsHide: true, stdio: 'ignore' });
-    const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('timeout')); }, 30000);
-    p.on('exit', () => { clearTimeout(t); fs.existsSync(out) ? resolve(out) : reject(new Error('no image')); });
-    p.on('error', (e) => { clearTimeout(t); reject(e); });
-  });
-}
-// Keep a fresh picture ready so Discord gets it instantly (its preview fetch gives up after a few seconds).
-function refreshShot() {
-  if (shot.busy) return shot.busy;
-  const key = boardKey();
-  shot.busy = takeShot().then(() => { shot.at = Date.now(); shot.key = key; }).catch((e) => console.log('board picture failed: ' + e.message)).finally(() => { shot.busy = null; });
-  return shot.busy;
-}
-setInterval(() => { if (state.invite?.status === 'on' && (shot.key !== boardKey() || Date.now() - shot.at > 5 * 60000)) refreshShot(); }, 5000);
-async function sendBoardPng(res) {
+// A picture of the board for Discord's link preview. The owner's window draws it and sends it here.
+const boardKey = () => (state.quests || []).map((q) => q.id + q.status + q.title + (q.reward || '')).join('|');
+function sendBoardPng(res) {
   const file = path.join(DATA_DIR, 'board.png');
-  if (!fs.existsSync(file)) { try { await refreshShot(); } catch {} }
   if (fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); return fs.createReadStream(file).pipe(res); }
   res.writeHead(302, { location: '/img/emblem-256.png' }); res.end();
+}
+// Older versions left hidden Brave copies running while trying to photograph the board: close them once.
+if (process.platform === 'win32') {
+  try {
+    spawn('powershell', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
+      "Get-CimInstance Win32_Process -Filter \"Name='brave.exe'\" | Where-Object { $_.CommandLine -like '*OpenGateGuild*shot-profile*' } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate }"],
+      { windowsHide: true, stdio: 'ignore', detached: true }).unref();
+  } catch {}
 }
 
 function sendBoard(req, res, card = false) {
@@ -157,6 +144,11 @@ wss.on('connection', (ws, req) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
     if (msg.type !== 'action') return;
     if (msg.action === 'app.quit' && ctx.role === 'owner') { scheduleSave(state); setTimeout(() => process.exit(0), 2500); return; }
+    if (msg.action === 'board.image' && ctx.role === 'owner') {
+      const m = /^data:image\/png;base64,(.+)$/.exec(String(msg.data?.png || ''));
+      if (m && m[1].length < 4e6) fs.writeFile(path.join(DATA_DIR, 'board.png'), Buffer.from(m[1], 'base64'), () => {});
+      return;
+    }
     if (msg.action === 'invite.start' && ctx.role === 'owner') {
       state.inviteWanted = true; scheduleSave(state); openInvite();
       return;

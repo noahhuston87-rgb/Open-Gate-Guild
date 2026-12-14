@@ -28,8 +28,8 @@ function connect(name) {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === 'needName') { localStorage.removeItem('ogg_pid'); return showGate(m.innName); }
-    if (m.type === 'hello') { role = m.role; playerId = m.playerId; if (playerId) localStorage.setItem('ogg_pid', playerId); S = m.state; boot(); }
-    if (m.type === 'state') { S = m.state; render(); }
+    if (m.type === 'hello') { role = m.role; playerId = m.playerId; if (playerId) localStorage.setItem('ogg_pid', playerId); S = m.state; boot(); if (role === 'owner') boardPicture(); }
+    if (m.type === 'state') { S = m.state; render(); if (role === 'owner') boardPicture(); }
     if (m.type === 'error') { toast(m.error, true); waiting.get(m.id)?.(null); waiting.delete(m.id); }
     if (m.type === 'ok') { waiting.get(m.id)?.(m.result || {}); waiting.delete(m.id); }
   };
@@ -436,6 +436,38 @@ function logHTML() {
   const fmt = (e) => `${String(Math.floor(e.minute / 60)).padStart(2, '0')}:${String(Math.floor(e.minute % 60)).padStart(2, '0')}`;
   return `<div class="chronicle">${S.log.slice(-120).map((e) => `<div class="e ${e.kind}"><time>D${e.day} ${fmt(e)}</time>${esc(e.text)}</div>`).join('')}</div>
   <form id="chatForm" class="row" style="margin-top:10px"><input type="text" name="text" placeholder="Say something to the table" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
+}
+
+// Draws the quest board as a 1200x630 picture for Discord's link preview and sends it to the Inn.
+let lastBoardKey = '';
+function wrapText(g, text, maxW) { const words = String(text || '').split(/\s+/), lines = []; let line = ''; for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; } if (line) lines.push(line); return lines; }
+function boardPicture() {
+  const qs = S.quests || []; const key = qs.map((q) => q.id + q.status + q.title + (q.reward || '')).join('|') + (S.inn?.name || '');
+  if (key === lastBoardKey) return; lastBoardKey = key;
+  setTimeout(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 630; const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, 630); bg.addColorStop(0, '#6b4426'); bg.addColorStop(1, '#4a2e18'); g.fillStyle = bg; g.fillRect(0, 0, 1200, 630);
+    g.globalAlpha = 0.18; for (let y = 0; y < 630; y += 6) { g.fillStyle = y % 12 ? '#2a170a' : '#8a5a33'; g.fillRect(0, y, 1200, 2 + (y * 7) % 3); } g.globalAlpha = 1;
+    g.fillStyle = '#f3e2c2'; g.font = '700 38px Cinzel, Georgia, serif'; g.fillText(`${S.inn?.name || 'The Hearthbound Inn'} · Guild board`, 36, 62);
+    const open = qs.filter((q) => q.status === 'open'), rest = qs.filter((q) => q.status !== 'open');
+    const list = [...open, ...rest].slice(0, 8);
+    g.font = '20px Alegreya, Georgia, serif'; g.fillStyle = '#e6d5ae'; g.fillText(open.length ? `${open.length} open job${open.length === 1 ? '' : 's'}` : 'No open jobs right now', 38, 96);
+    list.forEach((q, i) => {
+      const x = 36 + (i % 4) * 288, y = 120 + Math.floor(i / 4) * 250, w = 266, h = 230;
+      g.save(); g.translate(x + w / 2, y + h / 2); g.rotate((((i * 37) % 7) - 3) * 0.008); g.translate(-w / 2, -h / 2);
+      g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 12; g.shadowOffsetY = 5; g.fillStyle = '#ead9b2'; g.fillRect(0, 0, w, h); g.shadowColor = 'transparent';
+      g.fillStyle = '#9aa8b8'; g.beginPath(); g.arc(w / 2, 12, 7, 0, 7); g.fill();
+      g.fillStyle = '#2a1f16'; g.font = '700 21px Cinzel, Georgia, serif'; let ty = 44;
+      for (const ln of wrapText(g, q.title, w - 28).slice(0, 2)) { g.fillText(ln, 14, ty); ty += 25; }
+      g.font = '17px Alegreya, Georgia, serif'; g.fillStyle = '#3a2a1c';
+      for (const ln of wrapText(g, q.body, w - 28).slice(0, 4)) { g.fillText(ln, 14, ty + 4); ty += 21; }
+      if (q.reward) { g.font = '700 17px Alegreya, Georgia, serif'; g.fillStyle = '#6b3b12'; const rl = wrapText(g, 'Reward: ' + q.reward, w - 28).slice(0, 2); rl.forEach((ln, k) => g.fillText(ln, 14, h - 16 - (rl.length - 1 - k) * 20)); }
+      if (q.status !== 'open') { g.rotate(-0.2); g.strokeStyle = g.fillStyle = q.status === 'taken' ? '#9a2b1e' : '#4d6b3a'; g.lineWidth = 3; g.font = '700 26px Cinzel, Georgia, serif'; g.strokeRect(40, 120, 140, 40); g.fillText(q.status === 'taken' ? 'TAKEN' : 'DONE', 58, 150); }
+      g.restore();
+    });
+    if (qs.length > 8) { g.fillStyle = '#e6d5ae'; g.font = 'italic 20px Alegreya, Georgia, serif'; g.fillText(`…and ${qs.length - 8} more on the board`, 38, 612); }
+    send('board.image', { png: c.toDataURL('image/png') });
+  }, 400);
 }
 
 function boardUrl() { try { return new URL('/board', S.invite.url).href; } catch { return ''; } }
