@@ -7,7 +7,8 @@ import { loadState, freshState, scheduleSave, saveNow, ownerKey, DATA_DIR } from
 import { dispatch, newPlayer, addPlayerToken, log } from './actions.js';
 import { tick, setPortraits } from './sim.js';
 import { startTunnel, stopTunnel } from './tunnel.js';
-import { openAppWindow } from './launcher.js';
+import { openAppWindow, findBrave } from './launcher.js';
+import { spawn } from 'node:child_process';
 import { VERSION, checkForUpdate, installUpdate, canHotUpdate, applyBundle, relaunch, cleanupOld } from './updater.js';
 
 // Works both as ESM (npm start) and inside the bundled Windows exe (CommonJS).
@@ -36,7 +37,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/open' && req.socket.remoteAddress && /127\.0\.0\.1|::1/.test(req.socket.remoteAddress) && !req.headers['cf-connecting-ip']) {
     openAppWindow(`http://localhost:${PORT}/?key=${KEY}`); res.writeHead(204); return res.end();
   }
-  if (url.pathname === '/board' || url.pathname === '/board/') return sendBoard(req, res);
+  if (url.pathname === '/board' || url.pathname === '/board/') return sendBoard(req, res, url.searchParams.has('card'));
+  if (url.pathname === '/board.png') return sendBoardPng(res);
   let p = decodeURIComponent(url.pathname);
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUBLIC, p));
@@ -50,7 +52,32 @@ const server = http.createServer((req, res) => {
 
 // ---- Public quest board (read-only, safe to share; Discord shows a preview of the open jobs) ----
 const escH = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function sendBoard(req, res) {
+// A picture of the board for Discord's link preview, taken with headless Brave and kept for 30 s.
+let shot = { at: 0, key: '', busy: null };
+const boardKey = () => (state.quests || []).map((q) => q.id + q.status + q.title).join('|');
+function takeShot() {
+  const brave = findBrave(); if (!brave) return Promise.reject(new Error('no brave'));
+  const out = path.join(DATA_DIR, 'board.png');
+  return new Promise((resolve, reject) => {
+    const p = spawn(brave, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${path.join(DATA_DIR, 'shot-profile')}`,
+      `--screenshot=${out}`, '--window-size=1200,630', `http://127.0.0.1:${PORT}/board?card=1`], { windowsHide: true, stdio: 'ignore' });
+    const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('timeout')); }, 20000);
+    p.on('exit', () => { clearTimeout(t); fs.existsSync(out) ? resolve(out) : reject(new Error('no image')); });
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+  });
+}
+async function sendBoardPng(res) {
+  try {
+    const key = boardKey();
+    if (!(shot.key === key && Date.now() - shot.at < 30000 && fs.existsSync(path.join(DATA_DIR, 'board.png')))) {
+      shot.busy = shot.busy || takeShot().finally(() => { shot.busy = null; });
+      await shot.busy; shot = { at: Date.now(), key, busy: null };
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); fs.createReadStream(path.join(DATA_DIR, 'board.png')).pipe(res);
+  } catch { res.writeHead(302, { location: '/img/emblem-256.png' }); res.end(); }
+}
+
+function sendBoard(req, res, card = false) {
   const inn = state.inn?.name || 'The Hearthbound Inn';
   const quests = state.quests || [];
   const open = quests.filter((q) => q.status === 'open');
@@ -70,8 +97,9 @@ function sendBoard(req, res) {
 <meta property="og:type" content="website"><meta property="og:site_name" content="Open Gate Guild">
 <meta property="og:title" content="${escH(`Quest board · ${inn}`)} (${open.length} open)">
 <meta property="og:description" content="${escH(desc)}">
-<meta property="og:image" content="${escH(origin)}/img/emblem-256.png"><meta name="theme-color" content="#9ccdf5">
-<meta http-equiv="refresh" content="30">
+<meta property="og:image" content="${escH(origin)}/board.png?v=${encodeURIComponent(Buffer.from(boardKey()).toString('base64').slice(-12))}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#9ccdf5">
+${card ? '<style>html,body{width:1200px;height:630px;overflow:hidden}.board{inset:0}</style>' : '<meta http-equiv="refresh" content="30">'}
 <link rel="icon" href="/img/emblem.svg"><link rel="stylesheet" href="/css/style.css"></head>
 <body><div class="board"><div class="board-head"><h2>${escH(inn)} · Guild board</h2></div><div class="notes">${notes}</div></div></body></html>`;
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
