@@ -50,6 +50,10 @@ export class InnMap {
   }
   setState(state, role, playerId) {
     this.state = state; this.role = role; this.playerId = playerId;
+    // A server update mid-drag brings fresh objects: carry the dragged position over so nothing jumps back.
+    const d = this.drag;
+    if (d?.kind === 'token') { const t = state.tokens?.find((x) => x.id === d.t.id); if (t) { t.x = d.t.x; t.y = d.t.y; d.t = t; } else this.drag = null; }
+    if (d?.kind === 'room' || d?.kind === 'resize') { const r = state.rooms?.find((x) => x.id === d.r.id); if (r) { Object.assign(r, { x: d.r.x, y: d.r.y, w: d.r.w, h: d.r.h }); d.r = r; } else this.drag = null; }
     if (!this.floor || !state.floors.some((f) => f.id === this.floor)) this.floor = state.floors[0]?.id;
   }
   toCell(px, py) { return { x: (px - this.ox) / this.cell, y: (py - this.oy) / this.cell }; }
@@ -77,7 +81,7 @@ export class InnMap {
       const { px, py } = pos(e); const p = this.toCell(px, py); c.setPointerCapture(e.pointerId);
       // tokens first
       const tok = [...this.tokens()].reverse().find((t) => Math.hypot(this.dx(t) - p.x, this.dy(t) - p.y) < 0.55);
-      if (tok && this.canMove(tok) && !this.edit) { this.drag = { kind: 'token', t: tok, offx: p.x - tok.x, offy: p.y - tok.y, last: 0 }; c.classList.add('dragging'); return; }
+      if (tok && this.canMove(tok) && !this.edit) { this.drag = { kind: 'token', t: tok, offx: p.x - this.dx(tok), offy: p.y - this.dy(tok), last: 0 }; c.classList.add('dragging'); return; }
       if (this.edit && this.role === 'owner') {
         const sel = this.rooms().find((r) => r.id === this.selected);
         if (sel && Math.abs(p.x - (sel.x + sel.w)) < 0.5 && Math.abs(p.y - (sel.y + sel.h)) < 0.5) { this.drag = { kind: 'resize', r: sel, ow: sel.w, oh: sel.h, sx: p.x, sy: p.y }; return; }
@@ -101,7 +105,12 @@ export class InnMap {
     });
     const up = () => {
       const d = this.drag; this.drag = null; c.classList.remove('dragging'); if (!d) return;
-      if (d.kind === 'token') this.api.send('token.move', { id: d.t.id, x: Math.round(d.t.x * 2) / 2, y: Math.round(d.t.y * 2) / 2 });
+      if (d.kind === 'token') {
+        const x = Math.round(d.t.x * 2) / 2, y = Math.round(d.t.y * 2) / 2;
+        this.api.send('token.move', { id: d.t.id, x, y });
+        // Hold the dropped token still until the server's echo of the drag has caught up.
+        this.settle = { id: d.t.id, x, y, until: performance.now() + 700 };
+      }
       if (d.kind === 'room' && (d.r.x !== d.ox || d.r.y !== d.oy)) this.api.send('room.update', { id: d.r.id, patch: { x: d.r.x, y: d.r.y } });
       if (d.kind === 'resize') this.api.send('room.update', { id: d.r.id, patch: { w: d.r.w, h: d.r.h } });
     };
@@ -115,7 +124,13 @@ export class InnMap {
   loop() {
     const step = () => {
       for (const t of this.state?.tokens || []) {
-        if (this.drag?.t === t) continue;
+        // Match by id: each server update brings new token objects, and easing the one being dragged made it stutter.
+        if (this.drag?.kind === 'token' && this.drag.t.id === t.id) continue;
+        const st = this.settle;
+        if (st && st.id === t.id) {
+          if (performance.now() < st.until && (t.x !== st.x || t.y !== st.y)) { this.disp.set(t.id, { x: this.dx(t), y: this.dy(t) }); continue; }
+          this.settle = null;
+        }
         const d = this.disp.get(t.id);
         if (!d) this.disp.set(t.id, { x: t.x, y: t.y });
         else { d.x += (t.x - d.x) * 0.18; d.y += (t.y - d.y) * 0.18; }

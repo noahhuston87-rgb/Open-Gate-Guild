@@ -36,6 +36,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/open' && req.socket.remoteAddress && /127\.0\.0\.1|::1/.test(req.socket.remoteAddress) && !req.headers['cf-connecting-ip']) {
     openAppWindow(`http://localhost:${PORT}/?key=${KEY}`); res.writeHead(204); return res.end();
   }
+  if (url.pathname === '/board' || url.pathname === '/board/') return sendBoard(req, res);
   let p = decodeURIComponent(url.pathname);
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUBLIC, p));
@@ -46,6 +47,36 @@ const server = http.createServer((req, res) => {
     res.end(buf);
   });
 });
+
+// ---- Public quest board (read-only, safe to share; Discord shows a preview of the open jobs) ----
+const escH = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function sendBoard(req, res) {
+  const inn = state.inn?.name || 'The Hearthbound Inn';
+  const quests = state.quests || [];
+  const open = quests.filter((q) => q.status === 'open');
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  const origin = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-proto'] === 'https' ? 'https://' : 'http://') + host;
+  const desc = open.length
+    ? open.slice(0, 6).map((q) => `• ${q.title}${q.reward ? ` (${q.reward})` : ''}`).join('\n') + (open.length > 6 ? `\n…and ${open.length - 6} more` : '')
+    : 'No open jobs right now. Check back soon.';
+  const notes = quests.map((q) => `<article class="note parchment" style="transform:rotate(${((q.id.charCodeAt(q.id.length - 1) % 7) - 3) * 0.8}deg)">
+      ${q.status !== 'open' ? `<span class="stamp ${q.status}">${q.status === 'taken' ? 'Taken' : 'Done'}</span>` : ''}
+      <h4>${escH(q.title)}</h4><p>${escH(q.body)}</p>
+      ${q.reward ? `<p class="reward">Reward: ${escH(q.reward)}</p>` : ''}
+      <p class="by">Posted by ${escH(q.poster)}${q.taker ? ` · taken by ${escH(q.taker)}` : ''}</p></article>`).join('')
+    || '<p style="color:#fbe9c6">The board is empty.</p>';
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quest board · ${escH(inn)}</title>
+<meta property="og:type" content="website"><meta property="og:site_name" content="Open Gate Guild">
+<meta property="og:title" content="${escH(`Quest board · ${inn}`)} (${open.length} open)">
+<meta property="og:description" content="${escH(desc)}">
+<meta property="og:image" content="${escH(origin)}/img/emblem-256.png"><meta name="theme-color" content="#9ccdf5">
+<meta http-equiv="refresh" content="30">
+<link rel="icon" href="/img/emblem.svg"><link rel="stylesheet" href="/css/style.css"></head>
+<body><div class="board"><div class="board-head"><h2>${escH(inn)} · Guild board</h2></div><div class="notes">${notes}</div></div></body></html>`;
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+  res.end(html);
+}
 
 // ---- Live sync ----
 const wss = new WebSocketServer({ server, path: '/ws' });

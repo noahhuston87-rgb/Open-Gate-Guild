@@ -162,6 +162,11 @@ function bindGlobal() {
       case 'quest.remove': send('quest.remove', { id: d.id }); break;
       case 'invite': ui.invite = !ui.invite; renderInvite(); break;
       case 'invite.start': send('invite.start'); break;
+      case 'board.share':
+        if (S.invite?.status === 'on' && S.invite.url) { navigator.clipboard?.writeText(boardUrl()); toast('Quest board link copied. Paste it in Discord.'); }
+        else { ui.invite = true; renderInvite(); if (!S.invite || S.invite.status === 'off' || S.invite.status === 'error') send('invite.start'); toast('Making a public link first. The board link appears in the invite panel.'); }
+        break;
+      case 'copyBoard': navigator.clipboard?.writeText($('#boardUrl').value); toast('Quest board link copied. Paste it in Discord.'); break;
       case 'invite.stop': send('invite.stop'); break;
       case 'copy': navigator.clipboard?.writeText($('#inviteUrl').value); toast('Invite link copied.'); break;
       case 'update.check': send('update.check'); break;
@@ -421,6 +426,8 @@ function logHTML() {
   <form id="chatForm" class="row" style="margin-top:10px"><input type="text" name="text" placeholder="Say something to the table" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
 }
 
+function boardUrl() { try { return new URL('/board', S.invite.url).href; } catch { return ''; } }
+
 function boardHTML() {
   const notes = S.quests.map((q) => {
     const mine = owner() || q.posterId === playerId;
@@ -433,7 +440,7 @@ function boardHTML() {
       ${q.status === 'taken' ? `<button class="btn small" data-act="quest.done" data-id="${q.id}">Mark done</button>` : ''}
       ${mine ? `<button class="btn small" data-act="quest.remove" data-id="${q.id}">Take down</button>` : ''}</div></article>`;
   }).join('');
-  return `<div class="board"><div class="board-head"><h2>Guild board</h2></div>
+  return `<div class="board"><div class="board-head"><h2>Guild board</h2>${owner() ? '<button class="btn mithril" data-act="board.share">Share board link</button>' : ''}</div>
     <div class="notes">${notes}
       <form class="note parchment new" id="questForm"><h4>Pin a notice</h4>
         <input type="text" name="title" placeholder="The job" required maxlength="80" style="margin-bottom:6px">
@@ -468,7 +475,7 @@ function renderInvite() {
     off: `<p>Open a private link your friends can use from anywhere. It lasts until you stop it or close the app.</p><button class="btn mithril" data-act="invite.start">Create invite link</button>`,
     downloading: '<p>Fetching the free invite helper (one-time, about 30 MB)…</p>',
     starting: '<p>Opening the gate…</p>',
-    on: `<p>Send this link to your players. They pick a name and walk in.</p><div class="link-box"><input type="text" id="inviteUrl" readonly value="${esc(inv.url)}"><button class="btn small" data-act="copy">Copy</button></div><button class="btn small" data-act="invite.stop">Stop sharing</button>`,
+    on: `<p>Send this link to your players. They pick a name and walk in.</p><div class="link-box"><input type="text" id="inviteUrl" readonly value="${esc(inv.url)}"><button class="btn small" data-act="copy">Copy</button></div><p style="margin-top:10px">Quest board only, read-only. Paste it in Discord to show what's posted.</p><div class="link-box"><input type="text" id="boardUrl" readonly value="${esc(boardUrl())}"><button class="btn small" data-act="copyBoard">Copy</button></div><button class="btn small" data-act="invite.stop">Stop sharing</button>`,
     error: `<p>${esc(inv.error || 'Something went wrong.')}</p><button class="btn" data-act="invite.start">Try again</button>`,
   }[inv.status] || '';
   box.innerHTML = `<div class="popover parchment"><h3>Invite players</h3>${body}<p class="muted" style="margin-top:10px">The Inn runs on this PC, so keep the app open while people play.</p></div>`;
