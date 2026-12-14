@@ -257,3 +257,41 @@ canvas.map.dragging { cursor: grabbing; }
 .guests img { border-radius: 50%; border: 2px solid #8796a8; flex: none; background: #ead9b2; object-fit: cover; }
 #updateSlot { display: contents; }
 .parchment a { color: #6b3d12; } .parchment a:hover { color: #3e5f86; }
+
+/* ===== Plank theme (v1.5 WIP): carved wooden boards with rope lashings, a shade darker than the reference ===== */
+:root {
+  --plank: #7a4e2c; --plank-hi: #94633a; --plank-lo: #5a3820; --plank-inset: #3b2414; --rope-a: #c9a77a; --rope-b: #4a2f1a;
+  --plank-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.22' numOctaves='3' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 0.16 0 0 0 0 0.09 0 0 0 0 0.04 0 0 0 0.42 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --rope: repeating-linear-gradient(135deg, var(--rope-a) 0 3px, var(--rope-b) 3px 5px);
+  --chip: polygon(0 6%, 3% 0, 40% 2%, 41% 0, 97% 0, 100% 8%, 99% 55%, 100% 94%, 96% 100%, 60% 98%, 58% 100%, 2% 100%, 0 90%, 1% 45%);
+}
+.btn, .tabs-v button, .drawers button, .waydoor {
+  position: relative; color: #f3e2c2; text-shadow: 0 1px 0 rgba(0, 0, 0, .55);
+  background: var(--plank-grain), linear-gradient(180deg, var(--plank-hi), var(--plank) 45%, var(--plank-lo));
+  border: 0; border-radius: 2px; clip-path: var(--chip);
+  box-shadow: inset 0 1px 0 rgba(255, 225, 180, .28), inset 0 -2px 0 rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(30, 16, 6, .6);
+}
+.btn { padding: 6px 20px; }
+.btn.small { padding: 3px 14px; }
+/* rope lashings at both ends of each board */
+.btn::before, .btn::after { content: ''; position: absolute; top: 3px; bottom: 3px; width: 4px; background: var(--rope); border-radius: 2px; opacity: .9; }
+.btn::before { left: 5px; } .btn::after { right: 5px; }
+.btn:hover { filter: brightness(1.12); box-shadow: inset 0 1px 0 rgba(255, 225, 180, .3), inset 0 -2px 0 rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(205, 216, 228, .7); }
+.btn.mithril { color: var(--ink); text-shadow: 0 1px 0 rgba(255, 255, 255, .45); background: var(--plank-grain), var(--mithril-edge); }
+.btn.ember { color: #2a1405; text-shadow: none; background: var(--plank-grain), linear-gradient(180deg, #f0a85e, #b9601d); }
+.btn.danger { background: var(--plank-grain), linear-gradient(180deg, #9a3a2a, #5e1b12); }
+.parchment .btn { color: #f3e2c2; }
+.tabs-v button { padding: 9px 12px; }
+.tabs-v button[aria-pressed=true], .drawers button[aria-pressed=true] { color: var(--ink); text-shadow: 0 1px 0 rgba(255, 240, 210, .5);
+  background: var(--plank-grain), linear-gradient(180deg, #d9b98a, #b98f5c); box-shadow: inset 0 0 0 1px rgba(205, 216, 228, .9), 0 0 10px rgba(156, 205, 245, .35); }
+.drawers button { clip-path: polygon(0 10%, 4% 0, 96% 0, 100% 12%, 100% 100%, 0 100%); }
+.waydoor { border-radius: 2px; }
+/* inputs: dark recessed boards */
+input[type=text], input[type=number], select, textarea, .parchment input, .parchment select, .parchment textarea {
+  color: #f0dfc0; background: var(--plank-grain), linear-gradient(180deg, #2f1c0f, var(--plank-inset));
+  border: 0; border-radius: 2px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 220, 170, .18);
+}
+input::placeholder, textarea::placeholder { color: #a98b66; }
+/* bars: rope-striped fill on a dark groove */
+.bar { background: linear-gradient(180deg, #2f1c0f, var(--plank-inset)) !important; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .6); border: 0 !important; }
+.bar i { background: repeating-linear-gradient(135deg, #e3c79a 0 8px, #8a5a33 8px 16px) !important; }
