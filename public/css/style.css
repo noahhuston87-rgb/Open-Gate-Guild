@@ -295,3 +295,48 @@ input::placeholder, textarea::placeholder { color: #a98b66; }
 /* bars: rope-striped fill on a dark groove */
 .bar { background: linear-gradient(180deg, #2f1c0f, var(--plank-inset)) !important; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .6); border: 0 !important; }
 .bar i { background: repeating-linear-gradient(135deg, #e3c79a 0 8px, #8a5a33 8px 16px) !important; }
+
+/* ----- Plank theme, part 2: beam, panels, board, form controls, gate ----- */
+.beam { background: var(--plank-grain), linear-gradient(180deg, #5c3a20, #43291a 60%, #36210f); border-bottom: 0;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .55); }
+.beam::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 6px; background: var(--rope); opacity: .85; }
+.plaque { position: relative; padding: 4px 16px; border-radius: 2px; clip-path: var(--chip);
+  background: var(--plank-grain), linear-gradient(180deg, #4a2e1a, #2f1c0f); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(205, 216, 228, .2); }
+.plaque span { color: #c9a77a; }
+.open-sign { clip-path: var(--chip); background: var(--plank-grain), linear-gradient(180deg, #d9b98a, #a97d4c) !important; }
+.open-sign.closed { color: #3a2410; background: var(--plank-grain), linear-gradient(180deg, #7a5a3c, #57391f) !important; }
+.open-sign.open { color: #2c5a22; }
+/* left rail: boards hanging from a rope */
+.rail { background: var(--plank-grain), linear-gradient(90deg, #3a2414, #2c1a0d); position: relative; }
+.rail::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1px; background: var(--rope); opacity: .22; pointer-events: none; }
+.rail h2 { color: #d8b98c; position: relative; }
+.tabs-v button::before, .waydoor::after { content: ''; position: absolute; top: -9px; width: 3px; height: 9px; background: var(--rope); }
+.tabs-v button { overflow: visible; clip-path: none; }
+.tabs-v button::before { left: 18px; box-shadow: 120px 0 0 0 transparent; }
+.tabs-v button::after { content: ''; position: absolute; top: -9px; right: 18px; width: 3px; height: 9px; background: var(--rope); }
+/* panels: parchment sheet set in a plank frame with a carved header board */
+.ledger { background: var(--plank-grain), linear-gradient(90deg, #2c1a0d, #3a2414); }
+.sheet { border: 0; box-shadow: 0 0 0 6px #5a3820, 0 0 0 7px #2a170a, inset 0 0 30px rgba(110, 70, 25, .3); margin: 6px 16px 16px; }
+.sheet h3 { color: #f3e2c2; background: var(--plank-grain), linear-gradient(180deg, #7a4e2c, #5a3820); border: 0; padding: 4px 12px; margin-left: -8px; margin-right: -8px;
+  clip-path: polygon(0 0, 100% 4%, 99% 100%, 1% 96%); text-shadow: 0 1px 0 rgba(0, 0, 0, .6); font-size: 16px; }
+.popover, .inspector, .menu-card, .gate-card { box-shadow: 0 0 0 6px #5a3820, 0 0 0 8px #2a170a, 0 12px 30px rgba(0, 0, 0, .6) !important; }
+.popover h3, .inspector h3 { color: #f3e2c2; background: var(--plank-grain), linear-gradient(180deg, #7a4e2c, #5a3820); padding: 4px 10px; margin: -4px -4px 8px; clip-path: polygon(0 0, 100% 6%, 99% 100%, 1% 94%); }
+/* quest board: darker cork-wood wall with plank edges */
+.board { background-color: #6e4626; box-shadow: inset 0 0 0 10px #4a2e18, inset 0 0 0 12px #24140a, inset 0 0 70px rgba(0, 0, 0, .6); }
+.board-head h2 { background: var(--plank-grain), linear-gradient(180deg, #8a5a33, #5a3820); padding: 4px 18px; clip-path: var(--chip); font-size: 24px; }
+.note { background: #ead9b2; }
+.note::after { content: ''; position: absolute; top: -10px; left: 50%; width: 2px; height: 12px; margin-left: -1px; background: var(--rope-b); }
+/* checkboxes on little boards */
+input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; vertical-align: -4px; cursor: pointer; border-radius: 2px;
+  background: var(--plank-grain), linear-gradient(180deg, var(--plank-hi), var(--plank-lo)); box-shadow: inset 0 0 0 1px rgba(30, 16, 6, .7), inset 0 1px 0 rgba(255, 225, 180, .3); position: relative; }
+input[type=checkbox]:checked::after { content: ''; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border: solid #2a1405; border-width: 0 3px 3px 0; transform: rotate(40deg); }
+/* range sliders: rope track, plank knob */
+input[type=range] { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 4px; background: var(--rope); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 3px; cursor: pointer;
+  background: var(--plank-grain), linear-gradient(180deg, #d9b98a, #94633a); box-shadow: 0 0 0 1px #2a170a, 0 2px 4px rgba(0, 0, 0, .6); }
+select { appearance: none; -webkit-appearance: none; padding-right: 26px;
+  background: var(--plank-grain), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M0 0h12L6 8z' fill='%23e3c79a'/%3E%3C/svg%3E") right 9px center / 10px no-repeat, linear-gradient(180deg, #2f1c0f, var(--plank-inset)) !important; }
+/* join gate */
+.gate-card h1 { color: #f3e2c2; background: var(--plank-grain), linear-gradient(180deg, #7a4e2c, #5a3820); padding: 4px 12px; clip-path: var(--chip); }
+.toast { clip-path: var(--chip); }
+.toast.ok { background: var(--plank-grain), linear-gradient(180deg, #e6cfa2, #c9a77a); }
