@@ -27,24 +27,28 @@ function findBinary() {
   try { execFileSync(isWin ? 'where' : 'which', ['cloudflared'], { stdio: 'ignore', windowsHide: true }); return 'cloudflared'; } catch { return null; }
 }
 
-export function startTunnel(port, update) {
+export function startTunnel(port, update, logLine = () => {}) {
   if (proc) return;
   const bin = findBinary();
   if (!bin) {
     update({ status: 'downloading', url: null });
     return download(URL_DL, BIN, (err) => {
       if (err) return update({ status: 'error', url: null, error: 'Could not download the invite helper. Check your internet connection.' });
-      startTunnel(port, update);
+      startTunnel(port, update, logLine);
     });
   }
   update({ status: 'starting', url: null });
   proc = spawn(bin, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { windowsHide: true });
+  let found = false;
   const onData = (d) => {
-    const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
-    if (m) update({ status: 'on', url: m[0] });
+    const txt = String(d);
+    for (const line of txt.split(/\r?\n/)) if (/ERR|error|failed|https:\/\/.*trycloudflare/i.test(line)) logLine('tunnel: ' + line.trim().slice(0, 240));
+    const m = txt.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+    if (m && !found) { found = true; update({ status: 'on', url: m[0] }); }
   };
   proc.stdout.on('data', onData); proc.stderr.on('data', onData);
-  proc.on('exit', () => { proc = null; update({ status: 'off', url: null }); });
+  proc.on('error', (e) => { logLine('tunnel failed to start: ' + e.message); proc = null; update({ status: 'error', url: null, error: 'The invite helper could not start: ' + e.message }); });
+  proc.on('exit', (code) => { logLine('tunnel exited with code ' + code); proc = null; update({ status: 'off', url: null }); });
 }
 
 export function stopTunnel() { if (proc) { try { proc.kill(); } catch {} proc = null; } }

@@ -50,6 +50,15 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// ---- Invite link ----
+function openInvite() {
+  state.invite = { status: 'starting', url: null }; broadcast();
+  startTunnel(PORT, (inv) => {
+    state.invite = inv; broadcast();
+    if (inv.status === 'on') { console.log('Invite link: ' + inv.url); setTimeout(refreshShot, 4000); }
+  }, (line) => console.log(line));
+}
+
 // ---- Public quest board (read-only, safe to share; Discord shows a preview of the open jobs) ----
 const escH = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // A picture of the board for Discord's link preview, taken with headless Brave and kept for 30 s.
@@ -61,20 +70,24 @@ function takeShot() {
   return new Promise((resolve, reject) => {
     const p = spawn(brave, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${path.join(DATA_DIR, 'shot-profile')}`,
       `--screenshot=${out}`, '--window-size=1200,630', `http://127.0.0.1:${PORT}/board?card=1`], { windowsHide: true, stdio: 'ignore' });
-    const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('timeout')); }, 20000);
+    const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('timeout')); }, 30000);
     p.on('exit', () => { clearTimeout(t); fs.existsSync(out) ? resolve(out) : reject(new Error('no image')); });
     p.on('error', (e) => { clearTimeout(t); reject(e); });
   });
 }
+// Keep a fresh picture ready so Discord gets it instantly (its preview fetch gives up after a few seconds).
+function refreshShot() {
+  if (shot.busy) return shot.busy;
+  const key = boardKey();
+  shot.busy = takeShot().then(() => { shot.at = Date.now(); shot.key = key; }).catch((e) => console.log('board picture failed: ' + e.message)).finally(() => { shot.busy = null; });
+  return shot.busy;
+}
+setInterval(() => { if (state.invite?.status === 'on' && (shot.key !== boardKey() || Date.now() - shot.at > 5 * 60000)) refreshShot(); }, 5000);
 async function sendBoardPng(res) {
-  try {
-    const key = boardKey();
-    if (!(shot.key === key && Date.now() - shot.at < 30000 && fs.existsSync(path.join(DATA_DIR, 'board.png')))) {
-      shot.busy = shot.busy || takeShot().finally(() => { shot.busy = null; });
-      await shot.busy; shot = { at: Date.now(), key, busy: null };
-    }
-    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); fs.createReadStream(path.join(DATA_DIR, 'board.png')).pipe(res);
-  } catch { res.writeHead(302, { location: '/img/emblem-256.png' }); res.end(); }
+  const file = path.join(DATA_DIR, 'board.png');
+  if (!fs.existsSync(file)) { try { await refreshShot(); } catch {} }
+  if (fs.existsSync(file)) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); return fs.createReadStream(file).pipe(res); }
+  res.writeHead(302, { location: '/img/emblem-256.png' }); res.end();
 }
 
 function sendBoard(req, res, card = false) {
@@ -145,8 +158,7 @@ wss.on('connection', (ws, req) => {
     if (msg.type !== 'action') return;
     if (msg.action === 'app.quit' && ctx.role === 'owner') { scheduleSave(state); setTimeout(() => process.exit(0), 2500); return; }
     if (msg.action === 'invite.start' && ctx.role === 'owner') {
-      state.invite = { status: 'starting', url: null }; broadcast();
-      startTunnel(PORT, (inv) => { state.invite = inv; broadcast(); });
+      state.inviteWanted = true; scheduleSave(state); openInvite();
       return;
     }
     if (msg.action === 'update.check' && ctx.role === 'owner') { runCheck(true); return; }
@@ -155,7 +167,7 @@ wss.on('connection', (ws, req) => {
       doUpdate();
       return;
     }
-    if (msg.action === 'invite.stop' && ctx.role === 'owner') { stopTunnel(); state.invite = { status: 'off', url: null }; broadcast(); return; }
+    if (msg.action === 'invite.stop' && ctx.role === 'owner') { state.inviteWanted = false; scheduleSave(state); stopTunnel(); state.invite = { status: 'off', url: null }; broadcast(); return; }
     const out = dispatch(state, msg.action, msg.data, ctx);
     if (out.reset) { state = freshState(); log(state, 'The Inn is rebuilt from scratch.', 'info'); }
     if (out.error) ws.send(JSON.stringify({ type: 'error', id: msg.id, error: out.error }));
@@ -172,7 +184,7 @@ async function runCheck(manual) {
   catch (e) { Object.assign(state.update, { status: manual ? 'error' : 'idle', error: 'Could not reach GitHub to check for updates.' }); }
   broadcast();
   // Updates from GitHub apply on their own; nothing to download or install by hand.
-  if (state.update.available && canHotUpdate(state.update)) doUpdate();
+  if (state.update.available && canHotUpdate(state.update) && ![...clients].some((c) => c.ctx?.role === 'player')) doUpdate();
 }
 
 let updating = false;
@@ -203,6 +215,7 @@ setInterval(() => {
 }, 250);
 
 server.once('listening', () => {
+  if (state.inviteWanted) setTimeout(openInvite, 1500);
   console.log(`Open Gate Guild ${VERSION} is open at http://localhost:${PORT}/?key=${KEY}`);
   if (!noOpen) openAppWindow(`http://localhost:${PORT}/?key=${KEY}`);
 });
