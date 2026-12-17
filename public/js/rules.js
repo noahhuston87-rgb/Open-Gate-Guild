@@ -170,6 +170,7 @@ export const ROOM_TYPES = {
   facility: { label: 'Facility', color: '#3f5a6a' },
   resident: { label: 'Resident room', color: '#4a6a5a' },
   hallway: { label: 'Hallway', color: '#6a5a44' },
+  guild: { label: 'Guild hall', color: '#5a3a2a' },
 };
 // Rooms that count toward the cap. Resident rooms, cellar and hallways don't.
 export const countsTowardCap = (r) => !['resident', 'cellar', 'hallway'].includes(r.type);

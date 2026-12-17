@@ -28,5 +28,7 @@ License texts are in `public/fonts/`.
 ## Furniture, floors and animals on the map
 
 Hand-drawn by **2-Minute Tabletop** (https://2minutetabletop.com): Furniture Map Assets, Medieval Building Map Assets,
-Typical Tavern, Food Assets, Farm Friends Map Assets and Thai Furniture Map Assets.
-Licensed CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/). Changes: recolored to one palette, resized, cropped.
+Typical Tavern, Food Assets, Farm Friends Map Assets, Thai Furniture Map Assets, Japanese Furniture Map Assets,
+Marketplace Map Assets, Statue Map Assets and Treasure Map Assets.
+Licensed CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/). Changes: recolored to one palette, resized, cropped;
+the quest board is assembled from their planks and scrolls, and the great map table is their round table enlarged.

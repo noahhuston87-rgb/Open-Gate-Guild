@@ -161,7 +161,12 @@ export class InnMap {
   dy(t) { return this.disp.get(t.id)?.y ?? t.y; }
 
   loop() {
-    const step = () => {
+    // the map is drawn at most 25 times a second; easing is time-based so tokens glide at the same speed
+    let lastT = 0, next = 0;
+    const step = (now) => {
+      if (now < next - 2) { requestAnimationFrame(step); return; }
+      next = Math.max(next + 40, now - 40); // 25 frames a second on any screen refresh rate
+      const ease = 1 - Math.pow(1 - 0.18, Math.min(6, (now - (lastT || now - 40)) / 16.7)); lastT = now;
       for (const t of this.state?.tokens || []) {
         // Match by id: each server update brings new token objects, and easing the one being dragged made it stutter.
         if (this.drag?.kind === 'token' && this.drag.t.id === t.id) continue;
@@ -172,7 +177,7 @@ export class InnMap {
         }
         const d = this.disp.get(t.id);
         if (!d) this.disp.set(t.id, { x: t.x, y: t.y });
-        else { d.x += (t.x - d.x) * 0.18; d.y += (t.y - d.y) * 0.18; }
+        else { d.x += (t.x - d.x) * ease; d.y += (t.y - d.y) * ease; }
       }
       this.draw(); requestAnimationFrame(step);
     };

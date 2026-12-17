@@ -107,7 +107,8 @@ ${card ? '<style>html,body{width:1200px;height:630px;overflow:hidden}.board{inse
 }
 
 // ---- Live sync ----
-const wss = new WebSocketServer({ server, path: '/ws' });
+// perMessageDeflate: the state is sent 20 times a second, so compress it for friends on the invite link
+const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: { threshold: 512 } });
 wss.on('error', () => {}); // listen errors are handled on the http server below
 const clients = new Set();
 
@@ -116,13 +117,15 @@ function publicState() {
   return s;
 }
 let pending = null;
+let lastMsg = '';
 function broadcast() {
   if (pending) return;
   pending = setTimeout(() => {
     pending = null;
     const msg = JSON.stringify({ type: 'state', state: publicState() });
-    for (const c of clients) if (c.readyState === 1) c.send(msg);
-  }, 60);
+    if (msg === lastMsg) return; lastMsg = msg; // nothing moved: send nothing
+    for (const c of clients) if (c.readyState === 1 && c.bufferedAmount < 2e6) c.send(msg); // skip a frame for a friend whose link is backed up
+  }, 40); // at most 25 updates a second
 }
 
 wss.on('connection', (ws, req) => {
@@ -204,7 +207,7 @@ setInterval(() => {
   tick(state, dt);
   scheduleSave(state);
   if (clients.size) broadcast();
-}, 250);
+}, 50); // 20 simulation updates a second
 
 server.once('listening', () => {
   if (state.inviteWanted) setTimeout(openInvite, 1500);
