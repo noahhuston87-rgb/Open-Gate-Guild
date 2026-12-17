@@ -8,7 +8,7 @@ import { SIZES } from './decor-sizes.js';
 // group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
-  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 18, aisle: 0.75 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
   kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
@@ -87,6 +87,8 @@ export function layoutRoom(room) {
     const L = rec.lane;
     if (door === 'bottom') mark(W / 2 - L / 2, H / 2, L, H / 2); if (door === 'top') mark(W / 2 - L / 2, 0, L, H / 2);
     if (door === 'left') mark(0, H / 2 - L / 2, W / 2, L); if (door === 'right') mark(W / 2, H / 2 - L / 2, W / 2, L);
+    // the busiest path (bar/kitchen side to the far tables) gets a 54" cross aisle
+    if (W >= 10 && H >= 8) { if (door === 'top' || door === 'bottom') mark(1.2, H / 2 - 0.45, W - 2.4, 0.9); else mark(W / 2 - 0.45, 1.2, 0.9, H - 2.4); }
   }
   for (const o of room.openings || []) { // where a wing joins, keep a walkway clear
     const a = Math.max(0, o.from - 0.2), b = o.to + 0.2;
@@ -96,7 +98,7 @@ export function layoutRoom(room) {
 
   // the hall's bar runs along the right wall
   if (rec.bar && W >= 8 && !room.wingPart) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
-    const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.6, 0, p.w + 0.7, p.h + 0.7);
+    const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.9, 0, p.w + 1.0, p.h + 0.9); // 30" customer traffic beyond the stools
     { const [kw, kh] = size('keg', 90), kx = W - kw - 0.1, ky = p.h + 0.9; if (free(kx, ky, kw, kh)) put('keg', kx, ky, 90); }
   }
 
@@ -166,8 +168,9 @@ export function layoutRoom(room) {
       const gp = rec.group;
       if (gp) {
         const SEATED = /^(bdtable|dtable)/;
-        const aisle = gp.aisle ?? 0.7;
-        const foot = (t) => { const [tw, th] = size(t, 0); const ring = SEATED.test(t) ? 0.1 : 0.78; return [tw, th, ring]; };
+        const aisle0 = gp.aisle ?? 0.35;
+        let aisle = aisle0;
+        const foot = (t) => { const [tw, th] = size(t, 0); const ring = SEATED.test(t) ? 0.05 : 0.3; return [tw, th, ring]; }; // 18" chair zone off each table edge
         let placed = 0, k = 0;
         const placeGroup = (tt, fx, y, fw, fh) => {
           const [tw2, th2] = size(tt, 0);
@@ -187,8 +190,13 @@ export function layoutRoom(room) {
               for (const o of spots) {
                 for (let q = 0; q < gp.seats.length; q++) {
                   const seat = gp.seats[(seatStart + q) % gp.seats.length]; const [sw, sh] = size(seat, rot);
-                  const sx = cx + dx * (tw2 / 2 + sw / 2 + 0.28) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th2 / 2 + sh / 2 + 0.28) - sh / 2;
-                  if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); break; }
+                  // chair back sits 18" (0.3 sq) out from the table edge; the front tucks under the table
+                  const sx = dx === 1 ? tx + tw2 + 0.3 - sw : dx === -1 ? tx - 0.3 : cx + o - sw / 2;
+                  const sy = dy === 1 ? ty + th2 + 0.3 - sh : dy === -1 ? ty - 0.3 : cy - sh / 2;
+                  // test only the outer edge of the chair zone (the inner part shares grid cells with the table)
+                  const ox = dx === 1 ? tx + tw2 + 0.26 : dx === -1 ? tx - 0.3 : sx, oy = dy === 1 ? ty + th2 + 0.26 : dy === -1 ? ty - 0.3 : sy;
+                  const ow = dx ? 0.04 : sw, oh = dy ? 0.04 : sh;
+                  if (free(ox, oy, ow, oh)) { put(seat, sx, sy, rot, 0.5, false); mark(dx === 1 ? tx + tw2 : dx === -1 ? tx - 0.3 : sx, dy === 1 ? ty + th2 : dy === -1 ? ty - 0.3 : sy, dx ? 0.3 : sw, dy ? 0.3 : sh); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); break; }
                 }
               }
             }
@@ -198,8 +206,9 @@ export function layoutRoom(room) {
         for (let y = iy; y < iy + ih && placed < (gp.max || 99); y += 0.25) {
           let t = gp.t[k % gp.t.length], fw, fh, xs = [];
           // if the next table in the mix can't fit on this row, fall back to the smallest one so space isn't wasted
+          aisle = aisle0;
           for (const cand of [t, ...[...gp.t].sort((a, b) => size(a, 0)[0] * size(a, 0)[1] - size(b, 0)[0] * size(b, 0)[1])]) {
-            const [tw, th, ring] = foot(cand); fw = tw + 2 * ring; fh = th + 2 * ring; xs = [];
+            const [tw, th, ring] = foot(cand); fw = tw + 2 * ring; fh = th + 2 * ring; xs = []; aisle = /^tRound/.test(cand) ? aisle0 + 0.12 : aisle0;
             if (y + fh > iy + ih + 0.3) continue;
             for (let x = ix; x + fw <= ix + iw + 0.3; x += 0.25) if (free(x - aisle / 2, y - aisle / 2, fw + aisle, fh + aisle)) { xs.push(x); x += fw + aisle - 0.25; }
             if (xs.length) { t = cand; break; }
