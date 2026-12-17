@@ -8,7 +8,7 @@ import { SIZES } from './decor-sizes.js';
 // group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
-  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound', 'bdtable', 'tRound2', 'dtable'], seats: ['chair', 'stool', 'chair2'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 16, gap: 1.3 }, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound', 'bdtable', 'tRound2', 'dtable'], seats: ['chair', 'stool', 'chair2'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 16, gap: 1.9 }, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
   kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
@@ -59,7 +59,10 @@ export function recipeFor(room) {
 }
 
 function rng(seed) { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const size = (id, rot) => { const s = SIZES[id] || [1, 1]; return rot % 180 ? [s[1], s[0]] : [s[0], s[1]]; };
+// pieces drawn sideways in the packs (their back is on the left): turned a quarter so the back is up like the rest
+const SIDEWAYS = { wardrobe: 90, wardrobe2: 90 };
+const UPRIGHT = /^(statue|candle|lamp|lantern|brazier|plant|pot|barrel|keg|bucket|flowers|vase|globe|armillary|thCandle|idol|crystal|chandelier|jars|sacks|firewood)/;
+const size = (id, rot) => { const s = SIZES[id] || [1, 1]; return (rot + (SIDEWAYS[id] || 0)) % 180 ? [s[1], s[0]] : [s[0], s[1]]; };
 
 export function layoutRoom(room) {
   const rec = recipeFor(room); if (!rec) return null;
@@ -69,24 +72,30 @@ export function layoutRoom(room) {
   const Q = 4, gw = Math.round(W * Q), gh = Math.round(H * Q), occ = new Uint8Array(gw * gh);
   const free = (x, y, w, h) => { if (x < 0 || y < 0 || x + w > W + 1e-6 || y + h > H + 1e-6) return false; for (let j = Math.floor(y * Q); j < Math.ceil((y + h) * Q); j++) for (let i = Math.floor(x * Q); i < Math.ceil((x + w) * Q); i++) if (occ[j * gw + i]) return false; return true; };
   const mark = (x, y, w, h, v = 1) => { for (let j = Math.max(0, Math.floor(y * Q)); j < Math.min(gh, Math.ceil((y + h) * Q)); j++) for (let i = Math.max(0, Math.floor(x * Q)); i < Math.min(gw, Math.ceil((x + w) * Q)); i++) occ[j * gw + i] = v; };
-  const put = (id, x, y, rot = 0, layer = 1, block = true) => { const [w, h] = size(id, rot); items.push({ id, x: room.x + x, y: room.y + y, w, h, rot, layer }); if (block) mark(x, y, w, h); return { x, y, w, h }; };
+  const put = (id, x, y, rot = 0, layer = 1, block = true) => { const [w, h] = size(id, rot); items.push({ id, x: room.x + x, y: room.y + y, w, h, rot: (rot + (SIDEWAYS[id] || 0)) % 360, layer }); if (block) mark(x, y, w, h); return { x, y, w, h }; };
   // keep the doorway and a path in front of it clear
   const door = room.door || 'bottom', D = 1.6, DZ = 1.1;
   if (door === 'bottom') mark(W / 2 - D / 2 - 0.3, H - DZ, D + 0.6, DZ);
   if (door === 'top') mark(W / 2 - D / 2 - 0.3, 0, D + 0.6, DZ);
   if (door === 'left') mark(0, H / 2 - D / 2 - 0.3, DZ, D + 0.6);
   if (door === 'right') mark(W - DZ, H / 2 - D / 2 - 0.3, DZ, D + 0.6);
+  for (const o of room.openings || []) { // where a wing joins, keep a walkway clear
+    const a = Math.max(0, o.from - 0.2), b = o.to + 0.2;
+    if (o.side === 'top') mark(a, 0, b - a, DZ); if (o.side === 'bottom') mark(a, H - DZ, b - a, DZ);
+    if (o.side === 'left') mark(0, a, DZ, b - a); if (o.side === 'right') mark(W - DZ, a, DZ, b - a);
+  }
 
   // the hall's bar runs along the right wall
-  if (rec.bar && W >= 8) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
+  if (rec.bar && W >= 8 && !room.wingPart) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
     const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.6, 0, p.w + 0.7, p.h + 0.7);
-    put('keg', W - size('keg', 90)[0] - 0.1, p.h + 0.9, 90);
+    { const [kw, kh] = size('keg', 90), kx = W - kw - 0.1, ky = p.h + 0.9; if (free(kx, ky, kw, kh)) put('keg', kx, ky, 90); }
   }
 
   // walls: one-of-a-kind pieces (hearth, bed, altar...) go first, centred on a wall away from the door;
   // the rest are cycled along every wall, flush and facing into the room
   const ONCE = /^(fireplace|firepit|oven$|bed|bunk|cot$|piano|thShrine|altar|loom|spinning|bathO|bathL|cauldron|orrery|billiards|idol|telescope|desk|writing|cage)/;
   const wallList = rec.wall || [];
+  const wallRot = (id, rot) => (UPRIGHT.test(id) ? 0 : rot);
   const anchors = wallList.filter((id) => ONCE.test(id) && !/^cot$/.test(id));
   const fillers = wallList.filter((id) => !anchors.includes(id));
   const walls = [['top', 0], ['left', 270], ['right', 90], ['bottom', 180]].filter(([sd]) => sd !== door);
@@ -95,22 +104,22 @@ export function layoutRoom(room) {
     if (side === 'top') return [pos, 0.08, w, h]; if (side === 'bottom') return [pos, H - h - 0.08, w, h];
     if (side === 'left') return [0.08, pos, w, h]; return [W - w - 0.08, pos, w, h];
   };
-  anchors.forEach((id, i) => {
+  if (!room.wingPart) anchors.forEach((id, i) => {
     for (let k = 0; k < walls.length; k++) {
-      const [side, rot] = walls[(i + k) % walls.length]; const [w, h] = size(id, rot);
+      const [side, r0] = walls[(i + k) % walls.length]; const rot = wallRot(id, r0); const [w, h] = size(id, rot);
       const len = side === 'top' || side === 'bottom' ? W : H, along = side === 'top' || side === 'bottom' ? w : h;
       const [x, y] = wallBox(side, rot, id, (len - along) / 2);
       if (free(x, y, w, h)) { put(id, x, y, rot); break; }
     }
   });
   let wi = 0; const used = {};
-  for (const [side, rot] of walls) {
+  for (const [side, r0] of walls) {
     const len = side === 'top' || side === 'bottom' ? W : H;
     let pos = 0.2 + r() * 0.3, tries = 0;
     while (pos < len - 0.5 && tries++ < 60 && fillers.length) {
       const id = fillers[wi % fillers.length];
       if ((used[id] || 0) >= Math.max(2, Math.round((W + H) / 8))) { wi++; if (tries > 50) break; continue; }
-      const [x, y, w, h] = wallBox(side, rot, id, pos);
+      const rot = wallRot(id, r0); const [x, y, w, h] = wallBox(side, rot, id, pos);
       const along = side === 'top' || side === 'bottom' ? w : h;
       if (pos + along > len - 0.1) { wi++; if (tries > 50) break; continue; }
       if (free(x, y, w, h)) { put(id, x, y, rot); used[id] = (used[id] || 0) + 1; wi++; pos += along + 0.5 + r() * 1.2; } else pos += 0.25;
@@ -130,14 +139,14 @@ export function layoutRoom(room) {
   if (iw > 0.8 && ih > 0.8) {
     // rows of benches / chairs / cushions facing the top wall (chapel, stage, shrine)
     if (rec.rows) {
-      const piece = rec.center[0], [pw, ph] = size(piece, 0);
-      for (let y = iy + 0.4; y + ph <= iy + ih; y += ph + 0.7) for (let x = ix; x + pw <= ix + iw; x += pw + 0.5) { if (free(x, y, pw, ph)) { const p = put(rec.center[Math.floor(r() * rec.center.length)], x, y, 0); seats.push({ x: room.x + p.x + p.w / 2, y: room.y + p.y + p.h / 2 }); } }
+      const piece = rec.center[0], [pw, ph] = size(piece, 180);
+      for (let y = iy + 0.4; y + ph <= iy + ih; y += ph + 0.7) for (let x = ix; x + pw <= ix + iw; x += pw + 0.5) { if (free(x, y, pw, ph)) { const p = put(rec.center[Math.floor(r() * rec.center.length)], x, y, 180); seats.push({ x: room.x + p.x + p.w / 2, y: room.y + p.y + p.h / 2 }); } }
     } else {
       // furniture groups: a table with seats round it, tiled over whatever middle is left
       const gp = rec.group;
       if (gp) {
         let placed = 0;
-        const t0 = gp.t[0], [tw0, th0] = size(t0, 0), cellW = tw0 + (gp.gap ?? 1.5), cellH = th0 + (gp.gap ?? 1.5);
+        const t0 = gp.t[0], [tw0, th0] = size(t0, 0), cellW = tw0 + (gp.gap ?? 1.9), cellH = th0 + (gp.gap ?? 1.9);
         const cols = Math.max(1, Math.floor(iw / cellW)), rows = Math.max(1, Math.floor(ih / cellH));
         const offx = ix + (iw - cols * cellW) / 2, offy = iy + (ih - rows * cellH) / 2;
         for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
@@ -148,14 +157,17 @@ export function layoutRoom(room) {
           if (!free(tx - 0.3, ty - 0.3, tw + 0.6, th + 0.6)) continue;
           if (gp.rug) { const [rw, rh] = size(gp.rug, 0); items.push({ id: gp.rug, x: room.x + cx - rw / 2, y: room.y + cy - rh / 2, w: rw, h: rh, rot: 0, layer: 0 }); }
           tables.push(put(t, tx, ty, 0)); placed++;
-          const seat = gp.seats[Math.floor(r() * gp.seats.length)];
-          const ring = [[0, -1, 180], [0, 1, 0], [-1, 0, 90], [1, 0, 270]];
+          const seatStart = Math.floor(r() * gp.seats.length);
+          // every piece is drawn back-up/front-down: seats turn so their front faces the table
+          const ring = [[0, -1, 0], [0, 1, 180], [-1, 0, 270], [1, 0, 90]];
           for (const [dx, dy, rot] of ring) {
             const s = dx === 0 && tw > 1.6 ? [[-tw / 4], [tw / 4]] : [[0]];
             for (const [o] of s) {
-              const [sw, sh] = size(seat, rot);
-              const sx = cx + dx * (tw / 2 + sw / 2 + 0.05) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th / 2 + sh / 2 + 0.05) - sh / 2;
-              if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); }
+              for (let q = 0; q < gp.seats.length; q++) {
+                const seat = gp.seats[(seatStart + q) % gp.seats.length]; const [sw, sh] = size(seat, rot);
+                const sx = cx + dx * (tw / 2 + sw / 2 + 0.28) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th / 2 + sh / 2 + 0.28) - sh / 2;
+                if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); break; }
+              }
             }
           }
         }

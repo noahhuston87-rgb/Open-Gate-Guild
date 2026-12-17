@@ -94,10 +94,13 @@ export const handlers = {
   },
   'room.update'(s, { id, patch }) {
     const r = s.rooms.find((x) => x.id === id); if (!r) return 'No such room';
-    const allowed = ['x', 'y', 'w', 'h', 'name', 'type', 'grand', 'door', 'quality', 'floor'];
+    const allowed = ['x', 'y', 'w', 'h', 'name', 'type', 'grand', 'door', 'quality', 'floor', 'wings'];
     const next = { ...r };
     for (const k of allowed) if (k in patch) next[k] = patch[k];
     for (const k of ['x', 'y', 'w', 'h']) next[k] = Math.max(k === 'w' || k === 'h' ? 2 : 0, Math.round(next[k]));
+    // extra wings (L, T and U shaped rooms): rectangles placed relative to the room's corner
+    if (Array.isArray(next.wings)) next.wings = next.wings.slice(0, 6).map((w) => ({ dx: Math.round(+w.dx || 0), dy: Math.round(+w.dy || 0), w: Math.max(1, Math.min(20, Math.round(+w.w || 2))), h: Math.max(1, Math.min(20, Math.round(+w.h || 2))) }));
+    else delete next.wings;
     if ((next.grand || next.units > 1) ? (next.w > 20 || next.h > 20) : (next.w > 6 || next.h > 6)) {
       if (!['hallway', 'cellar', 'resident'].includes(next.type)) return next.grand ? 'Grand rooms are at most 100 × 100 ft (20 × 20 squares).' : 'Rooms are at most 30 × 30 ft (6 × 6 squares). Make it a grand room to go bigger.';
     }

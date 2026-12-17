@@ -162,6 +162,14 @@ function bindGlobal() {
       case 'quest.remove': send('quest.remove', { id: d.id }); break;
       case 'invite': ui.invite = !ui.invite; renderInvite(); break;
       case 'invite.start': send('invite.start'); break;
+      case 'wing.add': {
+        const r = S.rooms.find((x) => x.id === ui.selectedRoom); if (!r) break;
+        const side = el.dataset.side, ww = Math.max(2, Math.min(4, Math.floor(r.w / 2))), wh = Math.max(2, Math.min(4, Math.floor(r.h / 2)));
+        const wing = side === 'right' ? { dx: r.w, dy: r.h - wh, w: 4, h: wh } : side === 'left' ? { dx: -4, dy: r.h - wh, w: 4, h: wh }
+          : side === 'top' ? { dx: 0, dy: -4, w: ww, h: 4 } : { dx: 0, dy: r.h, w: ww, h: 4 };
+        send('room.update', { id: r.id, patch: { wings: [...(r.wings || []), wing] } }); break;
+      }
+      case 'wing.remove': { const r = S.rooms.find((x) => x.id === ui.selectedRoom); if (!r) break; send('room.update', { id: r.id, patch: { wings: (r.wings || []).filter((_, i) => i !== +el.dataset.i) } }); break; }
       case 'board.share':
         if (S.invite?.status === 'on' && S.invite.url) { navigator.clipboard?.writeText(boardUrl()); toast('Quest board link copied. Paste it in Discord.'); }
         else { ui.invite = true; renderInvite(); if (!S.invite || S.invite.status === 'off' || S.invite.status === 'error') send('invite.start'); toast('Making a public link first. The board link appears in the invite panel.'); }
@@ -194,6 +202,10 @@ function bindGlobal() {
       const patch = {}; const k = el.dataset.room;
       patch[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' || k === 'quality') ? +el.value : el.value;
       send('room.update', { id: ui.selectedRoom, patch });
+    }
+    if (el.dataset.wing) {
+      const r = S.rooms.find((x) => x.id === ui.selectedRoom); const [i, k] = el.dataset.wing.split(':');
+      const wings = (r.wings || []).map((w) => ({ ...w })); wings[+i][k] = +el.value; send('room.update', { id: r.id, patch: { wings } });
     }
     if (el.dataset.furnish) send('facility.furnish', { roomId: el.dataset.furnish, furnished: el.checked });
   });
@@ -273,6 +285,10 @@ function renderInspector() {
     <label><span><input type="checkbox" data-room="grand" ${r.grand ? 'checked' : ''}> Grand room (up to 100 × 100 ft, counts as 3)</span></label>
     <label>Door<select data-room="door">${['top', 'bottom', 'left', 'right', 'none'].map((d) => `<option ${r.door === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
     ${r.type === 'guest' ? `<label>Room quality<select data-room="quality">${R.ROOM_RATES.slice(0, 3).map((q, i) => `<option value="${i}" ${(r.quality || 0) === i ? 'selected' : ''}>${q.name} · ${R.money(q.cp)}/night</option>`).join('')}</select></label>` : ''}
+    <h3>Wings</h3>
+    <p class="muted">Add a wing to make the room L, T or U shaped. Position is in squares from the room's top-left corner.</p>
+    ${(r.wings || []).map((w, i) => `<div class="row wingrow">${['dx', 'dy', 'w', 'h'].map((k) => `<label>${{ dx: 'Across', dy: 'Down', w: 'Width', h: 'Depth' }[k]}<input type="number" data-wing="${i}:${k}" value="${w[k]}"></label>`).join('')}<button class="btn small danger" data-act="wing.remove" data-i="${i}" title="Remove this wing">✕</button></div>`).join('')}
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 10px">${['left', 'right', 'top', 'bottom'].map((d) => `<button class="btn small" data-act="wing.add" data-side="${d}">Wing ${d === 'top' ? 'up' : d === 'bottom' ? 'down' : d}</button>`).join('')}</div>
     <button class="btn small danger" data-act="room.delete" data-id="${r.id}">Delete room</button>
   </div>`;
 }

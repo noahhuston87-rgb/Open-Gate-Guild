@@ -2,7 +2,28 @@
 import { furnish } from './layout.js';
 import { layoutRoom, drawDecorFloor, drawDecorItems } from './decor.js';
 const LAYOUTS = new Map();
-function decorFor(r) { const k = [r.id, r.x, r.y, r.w, r.h, r.type, r.facility?.name, r.door].join('|'); if (!LAYOUTS.has(k)) LAYOUTS.set(k, layoutRoom(r)); return LAYOUTS.get(k); }
+// a room is its main rectangle plus any wings (relative rectangles)
+export function rectsOf(r) { return [{ x: r.x, y: r.y, w: r.w, h: r.h }, ...(r.wings || []).map((w) => ({ x: r.x + w.dx, y: r.y + w.dy, w: w.w, h: w.h }))]; }
+function covered(rects, px, py) { return rects.some((q) => px > q.x && px < q.x + q.w && py > q.y && py < q.y + q.h); }
+// where a rectangle touches another part of the same room: [{side, from, to}] relative to that rectangle
+function openingsOf(rect, rects) {
+  const out = [];
+  for (const [side, len] of [['top', rect.w], ['bottom', rect.w], ['left', rect.h], ['right', rect.h]]) {
+    let start = null;
+    for (let t = 0; t <= len; t++) {
+      const px = side === 'left' ? rect.x - 0.5 : side === 'right' ? rect.x + rect.w + 0.5 : rect.x + t + 0.5;
+      const py = side === 'top' ? rect.y - 0.5 : side === 'bottom' ? rect.y + rect.h + 0.5 : rect.y + t + 0.5;
+      const on = t < len && covered(rects, px, py);
+      if (on && start === null) start = t; if (!on && start !== null) { out.push({ side, from: start, to: t }); start = null; }
+    }
+  }
+  return out;
+}
+function partRooms(r) {
+  const rects = rectsOf(r); if (rects.length === 1) return [r];
+  return rects.map((q, i) => ({ ...r, ...q, id: i ? r.id + '~' + i : r.id, door: i ? 'none' : r.door, wings: undefined, wingPart: i > 0, openings: openingsOf(q, rects) }));
+}
+function decorFor(r) { const k = [r.id, r.x, r.y, r.w, r.h, r.type, r.facility?.name, r.door, r.wingPart ? 1 : 0, JSON.stringify(r.openings || [])].join('|'); if (!LAYOUTS.has(k)) LAYOUTS.set(k, layoutRoom(r)); return LAYOUTS.get(k); }
 import { ROOM_TYPES } from './rules.js';
 import { portrait } from './portrait.js';
 const imgCache = new Map();
@@ -88,7 +109,7 @@ export class InnMap {
       if (this.edit && this.role === 'owner') {
         const sel = this.rooms().find((r) => r.id === this.selected);
         if (sel && Math.abs(p.x - (sel.x + sel.w)) < 0.5 && Math.abs(p.y - (sel.y + sel.h)) < 0.5) { this.drag = { kind: 'resize', r: sel, ow: sel.w, oh: sel.h, sx: p.x, sy: p.y }; return; }
-        const room = [...this.rooms()].reverse().find((r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
+        const room = [...this.rooms()].reverse().find((r) => rectsOf(r).some((q) => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h));
         if (room) { this.selected = room.id; this.api.onSelect(room); this.drag = { kind: 'room', r: room, sx: p.x, sy: p.y, ox: room.x, oy: room.y }; return; }
         this.selected = null; this.api.onSelect(null);
       }
@@ -165,8 +186,8 @@ export class InnMap {
     if (!this.state) return;
     g.save(); g.translate(this.ox, this.oy);
     const rooms = this.rooms();
-    for (const r of rooms) this.drawRoomFloor(r);
-    for (const r of rooms) this.drawFurniture(r);
+    for (const r of rooms) for (const part of partRooms(r)) this.drawRoomFloor(part);
+    for (const r of rooms) for (const part of partRooms(r)) this.drawFurniture(part);
     for (const r of rooms) this.drawWalls(r);
     for (const r of rooms) this.drawLabel(r);
     for (const t of this.tokens()) this.drawToken(t);
@@ -223,22 +244,31 @@ export class InnMap {
   }
   drawWalls(r) {
     const g = this.g, s = this.cell, seed = r.id.length + r.x * 7 + r.y * 13;
-    const w = Math.max(2, s * 0.14);
-    const sides = { top: [r.x, r.y, r.x + r.w, r.y], bottom: [r.x, r.y + r.h, r.x + r.w, r.y + r.h], left: [r.x, r.y, r.x, r.y + r.h], right: [r.x + r.w, r.y, r.x + r.w, r.y + r.h] };
-    for (const [side, [x1, y1, x2, y2]] of Object.entries(sides)) {
-      if (r.door === side) {
-        const horiz = y1 === y2, mid = horiz ? (x1 + x2) / 2 : (y1 + y2) / 2;
-        if (horiz) { this.inkLine(x1, y1, mid - 0.6, y2, seed, w); this.inkLine(mid + 0.6, y1, x2, y2, seed + 1, w); }
-        else { this.inkLine(x1, y1, x2, mid - 0.6, seed, w); this.inkLine(x1, mid + 0.6, x2, y2, seed + 1, w); }
-        // door swing
-        g.strokeStyle = 'rgba(42,31,22,0.6)'; g.lineWidth = 1; g.beginPath();
-        if (horiz) { g.arc((mid - 0.6) * s, y1 * s, 1.2 * s, side === 'top' ? 0 : -Math.PI / 2, side === 'top' ? Math.PI / 2 : 0); }
-        else { g.arc(x1 * s, (mid - 0.6) * s, 1.2 * s, side === 'left' ? 0 : Math.PI / 2, side === 'left' ? Math.PI / 2 : Math.PI); }
-        g.stroke();
-      } else if (r.type !== 'hallway' || side === 'top' || side === 'bottom') this.inkLine(x1, y1, x2, y2, seed + side.length, w);
-    }
+    const w = Math.max(2, s * 0.14), rects = rectsOf(r);
+    rects.forEach((q, qi) => {
+      const sides = { top: [q.x, q.y, 1, 0, q.w], bottom: [q.x, q.y + q.h, 1, 0, q.w], left: [q.x, q.y, 0, 1, q.h], right: [q.x + q.w, q.y, 0, 1, q.h] };
+      for (const [side, [x0, y0, ux, uy, len]] of Object.entries(sides)) {
+        if (r.type === 'hallway' && rects.length === 1 && (side === 'left' || side === 'right') && r.door !== side) continue;
+        // runs of wall along this side, skipping where it opens into another part of the room
+        const out = (t) => covered(rects, x0 + ux * (t + 0.5) + (side === 'left' ? -0.5 : side === 'right' ? 0.5 : 0), y0 + uy * (t + 0.5) + (side === 'top' ? -0.5 : side === 'bottom' ? 0.5 : 0));
+        const runs = []; let st = null;
+        for (let t = 0; t <= len; t++) { const wall = t < len && !out(t); if (wall && st === null) st = t; if (!wall && st !== null) { runs.push([st, t]); st = null; } }
+        const doorHere = qi === 0 && r.door === side, mid = len / 2;
+        for (const [a0, b0] of runs) {
+          const segs = doorHere && a0 < mid - 0.6 && b0 > mid + 0.6 ? [[a0, mid - 0.6], [mid + 0.6, b0]] : [[a0, b0]];
+          segs.forEach(([a1, b1], k) => this.inkLine(x0 + ux * a1, y0 + uy * a1, x0 + ux * b1, y0 + uy * b1, seed + side.length + qi * 5 + k, w));
+        }
+        if (doorHere) {
+          const horiz = uy === 0, dm = horiz ? x0 + mid : y0 + mid;
+          g.strokeStyle = 'rgba(42,31,22,0.6)'; g.lineWidth = 1; g.beginPath();
+          if (horiz) g.arc((dm - 0.6) * s, y0 * s, 1.2 * s, side === 'top' ? 0 : -Math.PI / 2, side === 'top' ? Math.PI / 2 : 0);
+          else g.arc(x0 * s, (dm - 0.6) * s, 1.2 * s, side === 'left' ? 0 : Math.PI / 2, side === 'left' ? Math.PI / 2 : Math.PI);
+          g.stroke();
+        }
+      }
+    });
     if (this.edit && r.id === this.selected) {
-      g.save(); g.strokeStyle = '#4f86b8'; g.setLineDash([6, 4]); g.lineWidth = 2; g.strokeRect(r.x * s - 3, r.y * s - 3, r.w * s + 6, r.h * s + 6); g.restore();
+      g.save(); g.strokeStyle = '#4f86b8'; g.setLineDash([6, 4]); g.lineWidth = 2; for (const q of rectsOf(r)) g.strokeRect(q.x * s - 3, q.y * s - 3, q.w * s + 6, q.h * s + 6); g.restore();
       g.fillStyle = '#cdd8e4'; g.strokeStyle = INK; g.lineWidth = 1.5; g.beginPath(); g.arc((r.x + r.w) * s, (r.y + r.h) * s, 7, 0, Math.PI * 2); g.fill(); g.stroke();
     }
   }
