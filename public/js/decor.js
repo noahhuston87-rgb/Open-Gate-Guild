@@ -8,7 +8,7 @@ import { SIZES } from './decor-sizes.js';
 // group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
-  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound', 'bdtable', 'tRound2', 'dtable'], seats: ['chair', 'stool', 'chair2'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 16, gap: 1.9 }, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound', 'bdtable', 'tRound2', 'dtable'], seats: ['chair', 'stool', 'chair2'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 16, aisle: 0.8 }, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
   kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
@@ -142,34 +142,51 @@ export function layoutRoom(room) {
       const piece = rec.center[0], [pw, ph] = size(piece, 180);
       for (let y = iy + 0.4; y + ph <= iy + ih; y += ph + 0.7) for (let x = ix; x + pw <= ix + iw; x += pw + 0.5) { if (free(x, y, pw, ph)) { const p = put(rec.center[Math.floor(r() * rec.center.length)], x, y, 180); seats.push({ x: room.x + p.x + p.w / 2, y: room.y + p.y + p.h / 2 }); } }
     } else {
-      // furniture groups: a table with seats round it, tiled over whatever middle is left
+      // furniture groups: tables packed over the free middle with an even aisle between them.
+      // Tables drawn with their own benches or chairs get no extra seats and keep their own dishes.
       const gp = rec.group;
       if (gp) {
-        let placed = 0;
-        const t0 = gp.t[0], [tw0, th0] = size(t0, 0), cellW = tw0 + (gp.gap ?? 1.9), cellH = th0 + (gp.gap ?? 1.9);
-        const cols = Math.max(1, Math.floor(iw / cellW)), rows = Math.max(1, Math.floor(ih / cellH));
-        const offx = ix + (iw - cols * cellW) / 2, offy = iy + (ih - rows * cellH) / 2;
-        for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
-          if (placed >= (gp.max || 99)) break;
-          const t = gp.t[(gx + gy) % gp.t.length], [tw, th] = size(t, 0);
-          const cx = offx + (gx + 0.5) * cellW + (r() - 0.5) * 0.4, cy = offy + (gy + 0.5) * cellH + (r() - 0.5) * 0.4;
-          const tx = cx - tw / 2, ty = cy - th / 2;
-          if (!free(tx - 0.3, ty - 0.3, tw + 0.6, th + 0.6)) continue;
-          if (gp.rug) { const [rw, rh] = size(gp.rug, 0); items.push({ id: gp.rug, x: room.x + cx - rw / 2, y: room.y + cy - rh / 2, w: rw, h: rh, rot: 0, layer: 0 }); }
-          tables.push(put(t, tx, ty, 0)); placed++;
-          const seatStart = Math.floor(r() * gp.seats.length);
-          // every piece is drawn back-up/front-down: seats turn so their front faces the table
-          const ring = [[0, -1, 0], [0, 1, 180], [-1, 0, 270], [1, 0, 90]];
-          for (const [dx, dy, rot] of ring) {
-            const s = dx === 0 && tw > 1.6 ? [[-tw / 4], [tw / 4]] : [[0]];
-            for (const [o] of s) {
-              for (let q = 0; q < gp.seats.length; q++) {
-                const seat = gp.seats[(seatStart + q) % gp.seats.length]; const [sw, sh] = size(seat, rot);
-                const sx = cx + dx * (tw / 2 + sw / 2 + 0.28) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th / 2 + sh / 2 + 0.28) - sh / 2;
-                if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); break; }
+        const SEATED = /^(bdtable|dtable)/;
+        const aisle = gp.aisle ?? 0.7;
+        const foot = (t) => { const [tw, th] = size(t, 0); const ring = SEATED.test(t) ? 0.1 : 0.85; return [tw, th, ring]; };
+        let placed = 0, k = 0;
+        // scan rows across the middle; each row is centred on what fits
+        for (let y = iy; y < iy + ih && placed < (gp.max || 99); y += 0.25) {
+          const t = gp.t[k % gp.t.length]; const [tw, th, ring] = foot(t);
+          const fw = tw + 2 * ring, fh = th + 2 * ring;
+          if (y + fh > iy + ih + 0.3) break;
+          const xs = [];
+          for (let x = ix; x + fw <= ix + iw + 0.3; x += 0.25) if (free(x - aisle / 2, y - aisle / 2, fw + aisle, fh + aisle)) { xs.push(x); x += fw + aisle - 0.25; }
+          if (!xs.length) continue;
+          // spread the tables of this row evenly instead of bunching them to the left
+          const span = ix + iw - (xs.length * fw);
+          const step = xs.length > 1 ? Math.min((iw - fw) / (xs.length - 1), fw + aisle * 2.2) : 0;
+          const start = xs.length > 1 ? ix + (iw - (step * (xs.length - 1) + fw)) / 2 : xs[0];
+          let rowPlaced = 0;
+          for (let i = 0; i < xs.length && placed < (gp.max || 99); i++) {
+            const tt = gp.t[k % gp.t.length]; const [tw2, th2, ring2] = foot(tt);
+            let fx = start + i * step; if (!free(fx - aisle / 2, y - aisle / 2, fw + aisle, fh + aisle)) fx = xs[i];
+            if (!free(fx - aisle / 2, y - aisle / 2, fw + aisle, fh + aisle)) continue;
+            const cx = fx + fw / 2, cy = y + fh / 2, tx = cx - tw2 / 2, ty = cy - th2 / 2;
+            if (gp.rug) { const [rw, rh] = size(gp.rug, 0); items.push({ id: gp.rug, x: room.x + cx - rw / 2, y: room.y + cy - rh / 2, w: rw, h: rh, rot: 0, layer: 0 }); }
+            const tp = put(tt, tx, ty, 0); placed++; k++; rowPlaced++;
+            if (SEATED.test(tt)) { tp.seated = true; seats.push({ x: room.x + tx + 0.15, y: room.y + cy }, { x: room.x + tx + tw2 - 0.15, y: room.y + cy }); continue; }
+            tables.push(tp);
+            const seatStart = Math.floor(r() * gp.seats.length);
+            // every piece is drawn back-up/front-down: seats turn so their front faces the table
+            const ringSpots = [[0, -1, 0], [0, 1, 180], [-1, 0, 270], [1, 0, 90]];
+            for (const [dx, dy, rot] of ringSpots) {
+              const spots = dx === 0 && tw2 > 1.6 ? [-tw2 / 4, tw2 / 4] : [0];
+              for (const o of spots) {
+                for (let q = 0; q < gp.seats.length; q++) {
+                  const seat = gp.seats[(seatStart + q) % gp.seats.length]; const [sw, sh] = size(seat, rot);
+                  const sx = cx + dx * (tw2 / 2 + sw / 2 + 0.28) + (dx === 0 ? o : 0) - sw / 2, sy = cy + dy * (th2 / 2 + sh / 2 + 0.28) - sh / 2;
+                  if (free(sx, sy, sw, sh)) { put(seat, sx, sy, rot); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); break; }
+                }
               }
             }
           }
+          if (rowPlaced) y += fh + aisle - 0.25;
         }
       }
       // single showpieces, spread across the middle
