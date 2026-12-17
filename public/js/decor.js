@@ -9,7 +9,7 @@ import { SIZES } from './decor-sizes.js';
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
   hall: { floor: 'wood', hearth: 'long', nook: { seat: 'armchair', table: 'tEnd', clear: 1.5 }, wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
-  kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
+  kitchen: { floor: 'stone', ring: [['oven', 'stove', 'cauldron'], ['tRect', 'tRect2'], ['shelf', 'barrel', 'sacks', 'shelf2', 'barrel2'], ['washtub', 'bucket']], island: ['tLong', 'tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan', 'raw', 'fish'], corner: ['firewood', 'barrel2'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
   guest: { floor: 'wood2', wall: ['bed2', 'sidetable', 'wardrobe', 'dresser'], center: ['rug2'], corner: ['lantern', 'plant'], top: ['candles', 'books'] },
@@ -100,6 +100,41 @@ export function layoutRoom(room) {
   if (rec.bar && W >= 8 && !room.wingPart) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
     const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.9, 0, p.w + 1.0, p.h + 0.9); // 30" customer traffic beyond the stools
     { const [kw, kh] = size('keg', 90), kx = W - kw - 0.1, ky = p.h + 0.9; if (free(kx, ky, kw, kh)) put('keg', kx, ky, 90); }
+  }
+
+  // Kitchens (webstaurant/rti/starcraft guides): a zone layout. Starting at the door to the hall and going round the walls:
+  // the cooking line (grouped under one hood) nearest the service door, then prep counters as landing space beside it,
+  // then dry and cold storage, then washing back by the entrance. Zones touch so the work triangle stays short
+  // (each leg 4-9 ft, total under 26 ft); a 42-48" work aisle (0.8 sq) runs round a centre island in bigger kitchens.
+  if (rec.ring) {
+    const per = 2 * (W + H);
+    const sideOf = (pp) => { pp = ((pp % per) + per) % per; if (pp < W) return ['top', pp, 0]; if (pp < W + H) return ['right', pp - W, 90]; if (pp < 2 * W + H) return ['bottom', pp - W - H, 180]; return ['left', pp - 2 * W - H, 270]; };
+    const doorP = { top: W / 2, right: W + H / 2, bottom: W + H + W / 2, left: 2 * W + H + H / 2, none: 0.3 }[door] ?? 0.3;
+    let pp = doorP + 1.1, guard = 0;
+    for (const zone of rec.ring) {
+      for (const id of zone) {
+        let placedOne = false;
+        while (!placedOne && guard++ < 400 && pp < doorP + per - 1.1) {
+          const [side, along, rot] = sideOf(pp); const [w, h] = size(id, rot);
+          const len = side === 'top' || side === 'bottom' ? W : H, alen = side === 'top' || side === 'bottom' ? w : h, depth = side === 'top' || side === 'bottom' ? h : w;
+          if (along + alen > len - 0.05) { pp += len - along + 0.05; continue; } // turn the corner
+          let x, y;
+          if (side === 'top') { x = along; y = 0.08; } else if (side === 'right') { x = W - depth - 0.08; y = along; }
+          else if (side === 'bottom') { x = W - along - alen; y = H - depth - 0.08; } else { x = 0.08; y = H - along - alen; }
+          if (free(x, y, w, h)) { const p0 = put(id, x, y, rot); if (/^t[A-Z]/.test(id)) tables.push(p0); pp += alen + 0.08; placedOne = true; }
+          else pp += 0.25;
+        }
+      }
+      pp += 0.6; // a short gap between work zones
+    }
+    // centre island with a work aisle all round it
+    const m2 = 0.8 + 0.95;
+    for (const id of rec.island || []) {
+      const [w, h] = size(id, 0), iw2 = W - 2 * m2, ih2 = H - 2 * m2;
+      if (w > iw2 || h > ih2) continue;
+      const x = (W - w) / 2, y = (H - h) / 2;
+      if (free(x - 0.8, y - 0.8, w + 1.6, h + 1.6)) { tables.push(put(id, x, y, 0)); break; }
+    }
   }
 
   // walls: one-of-a-kind pieces (hearth, bed, altar...) go first, centred on a wall away from the door;
