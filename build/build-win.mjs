@@ -3,6 +3,9 @@ import { build } from 'esbuild';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 
+// Room-layout rules must all pass before anything is built (tests/layout-rules.test.mjs).
+execSync('node tests/layout-rules.test.mjs', { stdio: 'inherit' });
+
 fs.rmSync('dist', { recursive: true, force: true });
 fs.mkdirSync('dist/app', { recursive: true });
 const version = JSON.parse(fs.readFileSync('package.json')).version;

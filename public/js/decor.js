@@ -97,10 +97,17 @@ export function layoutRoom(room) {
   }
 
   // the hall's bar runs along the right wall
-  if (rec.bar && W >= 8 && !room.wingPart) { // the L-shaped bar (stools drawn in) tucks into the top-right corner
-    const [bw] = size('bar', 0); const p = put('bar', W - bw - 0.1, 0.1, 0); mark(p.x - 0.9, 0, p.w + 1.0, p.h + 0.9); // 30" customer traffic beyond the stools
-    { const [kw, kh] = size('keg', 90), kx = W - kw - 0.1, ky = p.h + 0.9; if (free(kx, ky, kw, kh)) put('keg', kx, ky, 90); }
+  let barRect = null;
+  if (rec.bar && W >= 8 && !room.wingPart) {
+    // the L-shaped bar (stools drawn in) goes in a back corner, never on the door's wall
+    const corner = { bottom: [0, 'tr'], left: [0, 'tr'], top: [180, 'bl'], right: [270, 'tl'], none: [0, 'tr'] }[door] || [0, 'tr'];
+    const [brot, where] = corner, [bw, bh] = size('bar', brot);
+    const bx = where === 'tr' ? W - bw - 0.1 : 0.1, by = where === 'bl' ? H - bh - 0.1 : 0.1;
+    const p = put('bar', bx, by, brot); barRect = p;
+    mark(p.x - 0.9, p.y - (where === 'bl' ? 0.9 : 0), p.w + 1.0, p.h + 0.9); // 30" customer traffic beyond the stools
+    if (where === 'tr') { const [kw, kh] = size('keg', 90), kx = W - kw - 0.1, ky = p.h + 0.9; if (free(kx, ky, kw, kh)) put('keg', kx, ky, 90); }
   }
+
 
   // Kitchens (webstaurant/rti/starcraft guides): a zone layout. Starting at the door to the hall and going round the walls:
   // the cooking line (grouped under one hood) nearest the service door, then prep counters as landing space beside it,
@@ -115,7 +122,7 @@ export function layoutRoom(room) {
       for (const id of zone) {
         let placedOne = false;
         while (!placedOne && guard++ < 400 && pp < doorP + per - 1.1) {
-          const [side, along, rot] = sideOf(pp); const [w, h] = size(id, rot);
+          const [side, along, r0] = sideOf(pp); const rot = UPRIGHT.test(id) ? 0 : r0; const [w, h] = size(id, rot);
           const len = side === 'top' || side === 'bottom' ? W : H, alen = side === 'top' || side === 'bottom' ? w : h, depth = side === 'top' || side === 'bottom' ? h : w;
           if (along + alen > len - 0.05) { pp += len - along + 0.05; continue; } // turn the corner
           let x, y;
@@ -155,15 +162,20 @@ export function layoutRoom(room) {
   // 'long': the longest wall without the door, so the fire can be seen from most tables (shineflame guide: check sight lines from every table)
   const pickHearth = () => rec.hearth === 'long' ? [...walls].sort((a, b) => ((b[0] === 'top' || b[0] === 'bottom') ? W : H) - ((a[0] === 'top' || a[0] === 'bottom') ? W : H))[0]?.[0] : rec.hearth;
   const order = (id) => { if (HEARTH.test(id) && rec.hearth) { const pref = walls.find(([sd]) => sd === pickHearth()); if (pref) return [pref, ...walls.filter((w0) => w0 !== pref)]; } return walls; };
-  const barW = rec.bar && W >= 8 && !room.wingPart ? size('bar', 0)[0] + 1 : 0;
+  const barW = rec.bar && W >= 8 && !room.wingPart && (door === 'bottom' || door === 'left') ? size('bar', 0)[0] + 1 : 0;
   if (!room.wingPart) anchors.forEach((id, i) => {
     const ws = order(id);
     for (let k = 0; k < ws.length; k++) {
       const [side, r0] = ws[(HEARTH.test(id) && rec.hearth ? k : i + k) % ws.length]; const rot = wallRot(id, r0); const [w, h] = size(id, rot);
       const len = side === 'top' || side === 'bottom' ? W : H, along = side === 'top' || side === 'bottom' ? w : h;
       // on the bar's wall, centre the hearth in the stretch the bar leaves free
-      const span = side === 'top' && barW ? len - barW : len;
-      const [x, y] = wallBox(side, rot, id, (span - along) / 2);
+      let lo = 0, hi = len;
+      if (barRect) {
+        const horiz = side === 'top' || side === 'bottom';
+        const touches = side === 'top' ? barRect.y < 0.5 : side === 'bottom' ? barRect.y + barRect.h > H - 0.5 : side === 'left' ? barRect.x < 0.5 : barRect.x + barRect.w > W - 0.5;
+        if (touches) { const a = (horiz ? barRect.x : barRect.y) - 1, b = (horiz ? barRect.x + barRect.w : barRect.y + barRect.h) + 1; if (a > len - b) hi = a; else lo = b; }
+      }
+      const [x, y] = wallBox(side, rot, id, lo + (hi - lo - along) / 2);
       if (!free(x, y, w, h)) continue;
       put(id, x, y, rot);
       if (HEARTH.test(id) && rec.nook) {
