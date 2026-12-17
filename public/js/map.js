@@ -1,6 +1,6 @@
 // Parchment map: rooms drawn in ink, furniture, tokens, pan/zoom, drag, layout editing.
 import { furnish } from './layout.js';
-import { layoutRoom, drawDecorFloor, drawDecorItems } from './decor.js';
+import { layoutRoom, drawDecorFloor, drawDecorItems, drawWallRun, drawDoor, recipeFor } from './decor.js';
 const LAYOUTS = new Map();
 // a room is its main rectangle plus any wings (relative rectangles)
 export function rectsOf(r) { return [{ x: r.x, y: r.y, w: r.w, h: r.h }, ...(r.wings || []).map((w) => ({ x: r.x + w.dx, y: r.y + w.dy, w: w.w, h: w.h }))]; }
@@ -245,6 +245,8 @@ export class InnMap {
   drawWalls(r) {
     const g = this.g, s = this.cell, seed = r.id.length + r.x * 7 + r.y * 13;
     const w = Math.max(2, s * 0.14), rects = rectsOf(r);
+    const mat = recipeFor(r)?.floor === 'stone' ? 'stone' : 'wood';
+    const wall = (ax, ay, bx, by, sd) => { if (!drawWallRun(g, ax, ay, bx, by, s, mat)) this.inkLine(ax, ay, bx, by, sd, w); };
     rects.forEach((q, qi) => {
       const sides = { top: [q.x, q.y, 1, 0, q.w], bottom: [q.x, q.y + q.h, 1, 0, q.w], left: [q.x, q.y, 0, 1, q.h], right: [q.x + q.w, q.y, 0, 1, q.h] };
       for (const [side, [x0, y0, ux, uy, len]] of Object.entries(sides)) {
@@ -256,8 +258,9 @@ export class InnMap {
         const doorHere = qi === 0 && r.door === side, mid = len / 2;
         for (const [a0, b0] of runs) {
           const segs = doorHere && a0 < mid - 0.6 && b0 > mid + 0.6 ? [[a0, mid - 0.6], [mid + 0.6, b0]] : [[a0, b0]];
-          segs.forEach(([a1, b1], k) => this.inkLine(x0 + ux * a1, y0 + uy * a1, x0 + ux * b1, y0 + uy * b1, seed + side.length + qi * 5 + k, w));
+          segs.forEach(([a1, b1], k) => wall(x0 + ux * a1, y0 + uy * a1, x0 + ux * b1, y0 + uy * b1, seed + side.length + qi * 5 + k));
         }
+        if (doorHere && drawDoor(g, uy === 0 ? x0 + mid : x0, uy === 0 ? y0 : y0 + mid, uy === 0, side === 'top' || side === 'left', s)) continue;
         if (doorHere) {
           const horiz = uy === 0, dm = horiz ? x0 + mid : y0 + mid;
           g.strokeStyle = 'rgba(42,31,22,0.6)'; g.lineWidth = 1; g.beginPath();

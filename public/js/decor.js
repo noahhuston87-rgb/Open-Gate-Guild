@@ -8,13 +8,13 @@ import { SIZES } from './decor-sizes.js';
 // group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
-  hall: { floor: 'wood', wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  hall: { floor: 'wood', hearth: 'left', nook: { rug: 'rugBear', seat: 'armchair', table: 'tEnd' }, wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
   kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
   guest: { floor: 'wood2', wall: ['bed2', 'sidetable', 'wardrobe', 'dresser'], center: ['rug2'], corner: ['lantern', 'plant'], top: ['candles', 'books'] },
   resident: { floor: 'wood2', wall: ['bed2', 'sidetable', 'wardrobe', 'desk'], center: ['rug2'], corner: ['lantern'], top: ['books', 'papers'] },
-  suite: { floor: 'wood2', wall: ['bedFancy', 'fireplace', 'bathO', 'writing', 'sidetable', 'bookshelf', 'dresser2', 'wardrobe2', 'lampStand'], group: { t: ['tRound', 'tEnd'], seats: ['armchair', 'sofa', 'armchair2'], top: ['candles', 'books'], rug: 'rugBear', max: 2, gap: 2.4 }, center: ['chandelier', 'rug3'], corner: ['plant3', 'lampStand', 'chestGold'] },
+  suite: { floor: 'wood2', hearth: 'right', nook: { rug: 'rug3', seat: 'armchair2' }, wall: ['bedFancy', 'fireplace', 'bathO', 'writing', 'sidetable', 'bookshelf', 'dresser2', 'wardrobe2', 'lampStand'], group: { t: ['tRound', 'tEnd'], seats: ['armchair', 'sofa', 'armchair2'], top: ['candles', 'books'], rug: 'rugBear', max: 2, gap: 2.4 }, center: ['chandelier', 'rug3'], corner: ['plant3', 'lampStand', 'chestGold'] },
   'Armory': { floor: 'stone', wall: ['rack', 'armor', 'rack2', 'armorG', 'chestSteel', 'shield'], center: ['tRect2'], top: ['sword', 'axe', 'shield'], corner: ['barrel', 'brazier'] },
   'Bakery': { floor: 'stone', wall: ['oven', 'ovenS', 'shelf', 'sacks', 'ovenS', 'shelf2'], center: ['tRect', 'tRect2'], top: ['bread', 'bread2', 'croissants', 'cake'], corner: ['firewood', 'sacks', 'barrel'] },
   'Bathhouse': { floor: 'stone', wall: ['bathS', 'washtub', 'bathS', 'tub', 'shelf'], center: ['bathL'], corner: ['brazier', 'plant', 'bucket'] },
@@ -29,7 +29,7 @@ const R = {
   'Kennel and Aviary': { floor: 'stone', wall: ['cage', 'sacks', 'bucket', 'cage', 'wicker'], corner: ['sacks', 'bucket'], free: ['dog', 'dog2', 'puppy', 'chicken', 'goose'] },
   "Leatherworker's Shop": { floor: 'wood', wall: ['shelf', 'clothing', 'canvas', 'wicker', 'dresser'], center: ['rugAnimal', 'tLong'], top: ['hammer', 'papers'], corner: ['barrel', 'crate'] },
   "Mason's Yard": { floor: 'stone', wall: ['rubble', 'statue2', 'rubble2', 'grind', 'crate'], center: ['statuePlat'], corner: ['rubble', 'bucket'] },
-  'Reading Room': { floor: 'wood2', wall: ['bookshelf', 'bookshelf2', 'fireplace', 'bookshelf3', 'bookshelf'], group: { t: ['tEnd'], seats: ['armchair', 'armchair2'], top: ['books', 'candles', 'inkwell'], rug: 'rug', max: 3 }, corner: ['lampStand', 'plant3', 'globeS'] },
+  'Reading Room': { floor: 'wood2', hearth: 'top', nook: { rug: 'rug', seat: 'armchair', table: 'tEnd' }, wall: ['bookshelf', 'bookshelf2', 'fireplace', 'bookshelf3', 'bookshelf'], group: { t: ['tEnd'], seats: ['armchair', 'armchair2'], top: ['books', 'candles', 'inkwell'], rug: 'rug', max: 3 }, corner: ['lampStand', 'plant3', 'globeS'] },
   'Smithy': { floor: 'stone', wall: ['firepit', 'rack', 'shelf', 'armor', 'firewood', 'barrel3'], center: ['anvil', 'grind'], corner: ['bucket', 'firewood', 'barrel'] },
   'Stables': { floor: 'stone', wall: ['sacks', 'bucket', 'wicker', 'barrel'], corner: ['sacks', 'bucket'], free: ['horse', 'horse2', 'foal', 'goat'] },
   'Stage and Music Hall': { floor: 'wood', wall: ['piano', 'lampStand', 'shelf', 'lampStand', 'keg'], center: ['chair', 'chair2', 'chair', 'chair2', 'chair', 'chair', 'chair2', 'chair'], rows: true, corner: ['candleStand', 'plant2'] },
@@ -88,7 +88,7 @@ export function layoutRoom(room) {
     if (door === 'bottom') mark(W / 2 - L / 2, H / 2, L, H / 2); if (door === 'top') mark(W / 2 - L / 2, 0, L, H / 2);
     if (door === 'left') mark(0, H / 2 - L / 2, W / 2, L); if (door === 'right') mark(W / 2, H / 2 - L / 2, W / 2, L);
     // the busiest path (bar/kitchen side to the far tables) gets a 54" cross aisle
-    if (W >= 10 && H >= 8) { if (door === 'top' || door === 'bottom') mark(1.2, H / 2 - 0.45, W - 2.4, 0.9); else mark(W / 2 - 0.45, 1.2, 0.9, H - 2.4); }
+    if (W >= 10 && H >= 8) { if (door === 'top' || door === 'bottom') mark(4.8, H / 2 - 0.45, W - 7.6, 0.9); else mark(W / 2 - 0.45, 4.8, 0.9, H - 7.6); }
   }
   for (const o of room.openings || []) { // where a wing joins, keep a walkway clear
     const a = Math.max(0, o.from - 0.2), b = o.to + 0.2;
@@ -115,12 +115,35 @@ export function layoutRoom(room) {
     if (side === 'top') return [pos, 0.08, w, h]; if (side === 'bottom') return [pos, H - h - 0.08, w, h];
     if (side === 'left') return [0.08, pos, w, h]; return [W - w - 0.08, pos, w, h];
   };
+  // the hearth goes on the wall facing away from the bar/door, with a clear hearth and a cosy nook in front of it
+  const HEARTH = /^(fireplace)/;
+  const order = (id) => { if (HEARTH.test(id) && rec.hearth) { const pref = walls.find(([sd]) => sd === rec.hearth); if (pref) return [pref, ...walls.filter((w0) => w0 !== pref)]; } return walls; };
   if (!room.wingPart) anchors.forEach((id, i) => {
-    for (let k = 0; k < walls.length; k++) {
-      const [side, r0] = walls[(i + k) % walls.length]; const rot = wallRot(id, r0); const [w, h] = size(id, rot);
+    const ws = order(id);
+    for (let k = 0; k < ws.length; k++) {
+      const [side, r0] = ws[(HEARTH.test(id) && rec.hearth ? k : i + k) % ws.length]; const rot = wallRot(id, r0); const [w, h] = size(id, rot);
       const len = side === 'top' || side === 'bottom' ? W : H, along = side === 'top' || side === 'bottom' ? w : h;
       const [x, y] = wallBox(side, rot, id, (len - along) / 2);
-      if (free(x, y, w, h)) { put(id, x, y, rot); break; }
+      if (!free(x, y, w, h)) continue;
+      put(id, x, y, rot);
+      if (HEARTH.test(id) && rec.nook) {
+        // hearth stone kept clear, then a rug with two chairs turned to the fire
+        const out = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] }[side];
+        const fx = x + w / 2, fy = y + h / 2, depth = (out[0] ? w : h) / 2;
+        const nx = fx + out[0] * (depth + 1.6), ny = fy + out[1] * (depth + 1.6);
+        const hx = fx + out[0] * (depth + 0.7), hy = fy + out[1] * (depth + 0.7); // the hearth stone stays clear
+        mark(Math.min(fx, hx) - (out[0] ? 0 : 0.9), Math.min(fy, hy) - (out[1] ? 0 : 0.9), out[0] ? Math.abs(hx - fx) : 1.8, out[1] ? Math.abs(hy - fy) : 1.8);
+        const [rw, rh] = size(rec.nook.rug, out[0] ? 90 : 0);
+        items.push({ id: rec.nook.rug, x: room.x + nx - rw / 2, y: room.y + ny - rh / 2, w: rw, h: rh, rot: out[0] ? 90 : 0, layer: 0 });
+        const face = { top: 180, bottom: 0, left: 90, right: 270 }[side];
+        for (const off of [-0.85, 0.85]) {
+          const seat = rec.nook.seat, [sw, sh] = size(seat, face);
+          const sx = nx + out[0] * 0.35 + (out[0] ? 0 : off) - sw / 2, sy = ny + out[1] * 0.35 + (out[1] ? 0 : off) - sh / 2;
+          if (free(sx, sy, sw, sh)) { put(seat, sx, sy, face); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); }
+        }
+        if (rec.nook.table) { const [tw, th] = size(rec.nook.table, 0); const tx = nx + out[0] * 0.35 - tw / 2, ty = ny + out[1] * 0.35 - th / 2; if (free(tx, ty, tw, th)) put(rec.nook.table, tx, ty, 0); }
+      }
+      break;
     }
   });
   // booths: bench tables set end-on against the side walls, an aisle apart
@@ -299,4 +322,36 @@ export function drawDecorItems(g, layout, cell) {
     g.save(); g.translate(x + w / 2, y + h / 2); g.rotate((it.rot * Math.PI) / 180);
     const [iw, ih] = it.rot % 180 ? [h, w] : [w, h]; g.drawImage(im, -iw / 2, -ih / 2, iw, ih); g.restore();
   }
+}
+
+// ---- walls: timber or stone wall strips with posts, plus a framed door ----
+export function drawWallRun(g, x0, y0, x1, y1, cell, mat = 'wood', posts = true) {
+  const im = decorImage('wall-' + mat); if (!im) return false;
+  const len = Math.hypot(x1 - x0, y1 - y0); if (len < 0.05) return true;
+  const T = 0.5 * cell, tile = (im.width / 64) * cell * (0.5 / 0.36);
+  g.save(); g.translate(x0 * cell, y0 * cell); g.rotate(Math.atan2(y1 - y0, x1 - x0));
+  // dark timber edge under the planks so the wall reads at any zoom
+  g.fillStyle = '#24140a'; g.fillRect(-T * 0.1, -T / 2 - 1.5, len * cell + T * 0.2, T + 3);
+  g.shadowColor = 'rgba(20,10,4,.5)'; g.shadowBlur = cell * 0.18;
+  for (let t = 0; t < len * cell - 0.5; t += tile) {
+    const wpx = Math.min(tile, len * cell - t);
+    g.drawImage(im, 0, 0, im.width * (wpx / tile), im.height, t, -T / 2, wpx, T);
+  }
+  g.shadowColor = 'transparent';
+  if (posts) {
+    const pim = decorImage('pillar-' + mat);
+    if (pim) {
+      const P = 0.62 * cell, n = Math.max(1, Math.round(len / 3));
+      for (let i = 0; i <= n; i++) g.drawImage(pim, (len * cell * i) / n - P / 2, -P / 2, P, P);
+    }
+  }
+  g.restore(); return true;
+}
+// a door: wooden frame across the gap and the leaf swung open into the room
+export function drawDoor(g, cx, cy, horiz, inward, cell) {
+  const fr = decorImage('doorframe'), lf = decorImage('doorleaf'); if (!fr) return false;
+  g.save(); g.translate(cx * cell, cy * cell); if (!horiz) g.rotate(Math.PI / 2);
+  const fw = 1.9 * cell, fh = fw * (fr.height / fr.width); g.drawImage(fr, -fw / 2, -fh / 2, fw, fh);
+  if (lf) { const lw = 0.95 * cell, lh = lw * (lf.height / lf.width); g.save(); g.translate(-0.6 * cell, 0); g.rotate((inward ? 1 : -1) * Math.PI / 2.6); g.drawImage(lf, 0, -lh / 2, lw, lh); g.restore(); }
+  g.restore(); return true;
 }
