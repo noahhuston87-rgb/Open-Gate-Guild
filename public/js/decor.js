@@ -8,7 +8,7 @@ import { SIZES } from './decor-sizes.js';
 // group: a centre piece with chairs round it, repeated to fill the middle ({ t, seats, top, rug, max })
 // center: single showpieces for the middle; corner: corner pieces; top: small things on tables; free: loose things (animals)
 const R = {
-  hall: { floor: 'wood', hearth: 'left', nook: { rug: 'rugBear', seat: 'armchair', table: 'tEnd' }, wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
+  hall: { floor: 'wood', hearth: 'long', nook: { seat: 'armchair', table: 'tEnd', clear: 1.5 }, wall: ['fireplace', 'shelfL', 'dresser', 'lampStand', 'cratesbarrels', 'barrel'], group: { t: ['tRound2', 'tRound', 'tRect', 'tRound2', 'dtable', 'tRound2', 'tRound', 'tRect', 'tRound2', 'dtable2'], seats: ['chair', 'chair2', 'stool'], top: ['tankards', 'food', 'cutlery', 'bread', 'candles'], max: 24, aisle: 0.4 }, booths: 'bdtable', lane: 0.85, corner: ['barrel', 'barrel2', 'plant2'], bar: true },
   kitchen: { floor: 'stone', wall: ['oven', 'stove', 'shelf', 'barrel', 'shelf2', 'sacks', 'firewood'], center: ['tRect'], top: ['kpot', 'bread', 'veg', 'meat', 'cheese', 'pan'], corner: ['firewood', 'barrel2', 'sacks'] },
   storage: { floor: 'stone', wall: ['shelfL', 'cratesbarrels', 'shelfN', 'crates', 'keg'], center: ['crates2', 'barrel', 'crate', 'sacks', 'barrel3', 'crate2'], corner: ['barrel', 'barrel2', 'sacks'], fill: true },
   cellar: { floor: 'stone', wall: ['keg', 'shelfL', 'cratesbarrels', 'shelfN', 'crates'], center: ['barrel', 'crates2', 'barrel3', 'crate', 'sacks', 'barrel2', 'crate2'], corner: ['barrel', 'lantern'], fill: true },
@@ -117,24 +117,31 @@ export function layoutRoom(room) {
   };
   // the hearth goes on the wall facing away from the bar/door, with a clear hearth and a cosy nook in front of it
   const HEARTH = /^(fireplace)/;
-  const order = (id) => { if (HEARTH.test(id) && rec.hearth) { const pref = walls.find(([sd]) => sd === rec.hearth); if (pref) return [pref, ...walls.filter((w0) => w0 !== pref)]; } return walls; };
+  // 'long': the longest wall without the door, so the fire can be seen from most tables (shineflame guide: check sight lines from every table)
+  const pickHearth = () => rec.hearth === 'long' ? [...walls].sort((a, b) => ((b[0] === 'top' || b[0] === 'bottom') ? W : H) - ((a[0] === 'top' || a[0] === 'bottom') ? W : H))[0]?.[0] : rec.hearth;
+  const order = (id) => { if (HEARTH.test(id) && rec.hearth) { const pref = walls.find(([sd]) => sd === pickHearth()); if (pref) return [pref, ...walls.filter((w0) => w0 !== pref)]; } return walls; };
+  const barW = rec.bar && W >= 8 && !room.wingPart ? size('bar', 0)[0] + 1 : 0;
   if (!room.wingPart) anchors.forEach((id, i) => {
     const ws = order(id);
     for (let k = 0; k < ws.length; k++) {
       const [side, r0] = ws[(HEARTH.test(id) && rec.hearth ? k : i + k) % ws.length]; const rot = wallRot(id, r0); const [w, h] = size(id, rot);
       const len = side === 'top' || side === 'bottom' ? W : H, along = side === 'top' || side === 'bottom' ? w : h;
-      const [x, y] = wallBox(side, rot, id, (len - along) / 2);
+      // on the bar's wall, centre the hearth in the stretch the bar leaves free
+      const span = side === 'top' && barW ? len - barW : len;
+      const [x, y] = wallBox(side, rot, id, (span - along) / 2);
       if (!free(x, y, w, h)) continue;
       put(id, x, y, rot);
       if (HEARTH.test(id) && rec.nook) {
         // hearth stone kept clear, then a rug with two chairs turned to the fire
         const out = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] }[side];
         const fx = x + w / 2, fy = y + h / 2, depth = (out[0] ? w : h) / 2;
-        const nx = fx + out[0] * (depth + 1.6), ny = fy + out[1] * (depth + 1.6);
-        const hx = fx + out[0] * (depth + 0.7), hy = fy + out[1] * (depth + 0.7); // the hearth stone stays clear
-        mark(Math.min(fx, hx) - (out[0] ? 0 : 0.9), Math.min(fy, hy) - (out[1] ? 0 : 0.9), out[0] ? Math.abs(hx - fx) : 1.8, out[1] ? Math.abs(hy - fy) : 1.8);
-        const [rw, rh] = size(rec.nook.rug, out[0] ? 90 : 0);
-        items.push({ id: rec.nook.rug, x: room.x + nx - rw / 2, y: room.y + ny - rh / 2, w: rw, h: rh, rot: out[0] ? 90 : 0, layer: 0 });
+        // Fireplace guide (shineflame): a protected zone kept free of chairs, carts and clutter by the layout itself,
+        // service routes kept out of it, and seats near the fire set back so guests who don't want the heat aren't crowded in.
+        const nx = fx + out[0] * (depth + 1.9), ny = fy + out[1] * (depth + 1.9);
+        const keepOut = () => mark(Math.min(fx, nx) - (out[0] ? 0 : 1.6), Math.min(fy, ny) - (out[1] ? 0 : 1.6), out[0] ? Math.abs(nx - fx) + 0.9 : 3.2, out[1] ? Math.abs(ny - fy) + 0.9 : 3.2);
+        const hx = fx + out[0] * (depth + 1.0), hy = fy + out[1] * (depth + 1.0); // protected hearth zone
+        mark(Math.min(fx, hx) - (out[0] ? 0 : 1.1), Math.min(fy, hy) - (out[1] ? 0 : 1.1), out[0] ? Math.abs(hx - fx) : 2.2, out[1] ? Math.abs(hy - fy) : 2.2);
+        if (rec.nook.rug) { const [rw, rh] = size(rec.nook.rug, out[0] ? 90 : 0); items.push({ id: rec.nook.rug, x: room.x + nx - rw / 2, y: room.y + ny - rh / 2, w: rw, h: rh, rot: out[0] ? 90 : 0, layer: 0 }); }
         const face = { top: 180, bottom: 0, left: 90, right: 270 }[side];
         for (const off of [-0.85, 0.85]) {
           const seat = rec.nook.seat, [sw, sh] = size(seat, face);
@@ -142,6 +149,10 @@ export function layoutRoom(room) {
           if (free(sx, sy, sw, sh)) { put(seat, sx, sy, face); seats.push({ x: room.x + sx + sw / 2, y: room.y + sy + sh / 2 }); }
         }
         if (rec.nook.table) { const [tw, th] = size(rec.nook.table, 0); const tx = nx + out[0] * 0.35 - tw / 2, ty = ny + out[1] * 0.35 - th / 2; if (free(tx, ty, tw, th)) put(rec.nook.table, tx, ty, 0); }
+        if (rec.nook.clear) keepOut(); // the whole fireside stays a lounge: dining tables keep their distance
+        // keep dining tables a step back from the nook so the fire stays in view and nobody is wedged against the heat
+        const bx = nx + out[0] * 0.35, by = ny + out[1] * 0.35;
+        mark(bx - (out[0] ? 0.6 : 1.9), by - (out[1] ? 0.6 : 1.9), out[0] ? 1.6 : 3.8, out[1] ? 1.6 : 3.8);
       }
       break;
     }
@@ -292,8 +303,9 @@ export function layoutRoom(room) {
   for (const id of rec.free || []) {
     for (let k = 0; k < 12; k++) { const rot = [0, 90, 180, 270][Math.floor(r() * 4)]; const [w, h] = size(id, rot); const x = 0.6 + r() * (W - w - 1.2), y = 0.6 + r() * (H - h - 1.2); if (free(x, y, w, h)) { put(id, x, y, rot); break; } }
   }
-  items.sort((a, b) => a.layer - b.layer);
-  return { floor: rec.floor, items, seats };
+  const out = items.filter((i) => !/^rug/.test(i.id)); // no rugs
+  out.sort((a, b) => a.layer - b.layer);
+  return { floor: rec.floor, items: out, seats };
 }
 
 // ---- drawing ----
