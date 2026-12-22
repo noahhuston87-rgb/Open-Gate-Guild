@@ -1,7 +1,7 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "runtime": "22",
   "installer": "https://github.com/noahhuston87-rgb/Open-Gate-Guild/raw/main/downloads/OpenGateGuild-Setup.exe",
   "bundle": "https://github.com/noahhuston87-rgb/Open-Gate-Guild/raw/main/downloads/update.bundle",
-  "bundleSha256": "1e6ff6525365b7036689d5d2a78bc9ef439be3da7e0da411757be18856be468e"
+  "bundleSha256": "7b39f55cf718b33c838185992624a454eade2b7b9c485e6f5572e6a1238c726f"
 }

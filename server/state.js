@@ -41,6 +41,8 @@ export function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     const base = freshState();
+    // quiet days used to leave a "0 orders served" line each; they're dropped on load
+    if (Array.isArray(s.log)) s.log = s.log.filter((e) => !/^Day \d+ closes: 0 orders served, 0 cp taken\.$/.test(e.text || ''));
     return { ...base, ...s, inn: { ...base.inn, ...s.inn }, tavern: { ...base.tavern, ...s.tavern }, invite: { status: 'off', url: null } };
   } catch { return freshState(); }
 }

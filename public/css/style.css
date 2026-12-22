@@ -340,3 +340,13 @@ select { appearance: none; -webkit-appearance: none; padding-right: 26px;
 .gate-card h1 { color: #f3e2c2; background: var(--plank-grain), linear-gradient(180deg, #7a4e2c, #5a3820); padding: 4px 12px; clip-path: var(--chip); }
 .toast { clip-path: var(--chip); }
 .toast.ok { background: var(--plank-grain), linear-gradient(180deg, #e6cfa2, #c9a77a); }
+
+/* 1.8.1: tabs on one row; a sign you can read across the room */
+.drawers { flex-wrap: nowrap; gap: 2px; padding: 10px 8px 0; }
+.drawers button { flex: 1 1 0; min-width: 0; padding: 7px 2px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.open-sign { min-width: 92px; letter-spacing: .06em; font-size: 15px; }
+.open-sign.open { color: #f4ffe8 !important; text-shadow: 0 1px 0 rgba(0, 0, 0, .5);
+  background: var(--plank-grain), linear-gradient(180deg, #5d8a3a, #3c6324) !important; box-shadow: 0 0 14px rgba(140, 200, 90, .35), 0 3px 6px rgba(0, 0, 0, .5) !important; }
+.open-sign.closed { color: #ffe9dc !important; text-shadow: 0 1px 0 rgba(0, 0, 0, .55);
+  background: var(--plank-grain), linear-gradient(180deg, #9a3b2a, #6c2418) !important; }
+.open-sign:hover { filter: brightness(1.12); }

@@ -91,7 +91,7 @@ export function tick(state, dtSec) {
   state.clock.minute += gm;
   while (state.clock.minute >= 1440) { state.clock.minute -= 1440; state.clock.day++; }
   if (state.clock.day !== prevDay) {
-    log(state, `Day ${prevDay} closes: ${state.stats.served} orders served, ${R.money(state.stats.revenueToday)} taken.`, 'coin');
+    if (state.stats.served || state.stats.revenueToday) log(state, `Day ${prevDay} closes: ${state.stats.served} orders served, ${R.money(state.stats.revenueToday)} taken.`, 'coin'); // quiet days leave no line
     state.stats.revenueToday = 0; state.stats.served = 0;
     state.inn.fedToday = 0; state.inn.strain = false;
   }

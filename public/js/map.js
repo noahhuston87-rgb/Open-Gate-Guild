@@ -23,6 +23,8 @@ function partRooms(r) {
   const rects = rectsOf(r); if (rects.length === 1) return [r];
   return rects.map((q, i) => ({ ...r, ...q, id: i ? r.id + '~' + i : r.id, door: i ? 'none' : r.door, wings: undefined, wingPart: i > 0, openings: openingsOf(q, rects) }));
 }
+// light sources: [what, radius in squares, strength]
+const LIGHTS = [[/^(fireplace|hearth)/, 5, 1], [/^(brazier|firepit|forge|ovenF|cookpit|oven|jOven)/, 3.2, 0.9], [/^chandelier/, 4, 0.85], [/^(lampStand|lantern|candleStand|lamp)/, 2.2, 0.8], [/^candles/, 1.3, 0.6], [/^tGreat/, 2.4, 0.5]];
 function decorFor(r) { const k = [r.id, r.x, r.y, r.w, r.h, r.type, r.facility?.name, r.door, r.wingPart ? 1 : 0, JSON.stringify(r.openings || [])].join('|'); if (!LAYOUTS.has(k)) LAYOUTS.set(k, layoutRoom(r)); return LAYOUTS.get(k); }
 import { ROOM_TYPES } from './rules.js';
 import { portrait } from './portrait.js';
@@ -194,12 +196,48 @@ export class InnMap {
     for (const r of rooms) for (const part of partRooms(r)) this.drawRoomFloor(part);
     for (const r of rooms) for (const part of partRooms(r)) this.drawFurniture(part);
     for (const r of rooms) this.drawWalls(r);
+    this.drawLight(rooms);
     for (const r of rooms) this.drawLabel(r);
     for (const t of this.tokens()) this.drawToken(t);
     g.restore();
     this.drawVignette();
     this.drawCompass();
     this.drawCard();
+  }
+
+  // Day and night: after sunset the rooms darken and every fire, brazier, lamp, candle and chandelier throws a pool
+  // of warm light. Follows the Inn's clock; turned off with the Lamplight button.
+  darkness() {
+    if (localStorage.getItem('ogg_light') === 'off') return 0;
+    const m = this.state.clock?.minute ?? 720, h = m / 60;
+    if (h >= 7 && h < 18) return 0;
+    if (h >= 18 && h < 21) return 0.62 * (h - 18) / 3;
+    if (h >= 5 && h < 7) return 0.62 * (7 - h) / 2;
+    return 0.62;
+  }
+  drawLight(rooms) {
+    const a = this.darkness(); if (a <= 0.01) return;
+    const s = this.cell, W = this.w * this.dpr, H = this.h * this.dpr;
+    const c = this._lc || (this._lc = document.createElement('canvas'));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const lg = c.getContext('2d');
+    lg.setTransform(1, 0, 0, 1, 0, 0); lg.clearRect(0, 0, W, H);
+    lg.setTransform(this.dpr, 0, 0, this.dpr, this.ox * this.dpr, this.oy * this.dpr);
+    lg.globalCompositeOperation = 'source-over'; lg.fillStyle = `rgba(14,16,38,${a})`;
+    const lights = [];
+    for (const r of rooms) for (const part of partRooms(r)) {
+      lg.fillRect(part.x * s, part.y * s, part.w * s, part.h * s);
+      const L = part.type !== 'hallway' && decorFor(part);
+      if (L) for (const it of L.items) { const k = LIGHTS.find(([re]) => re.test(it.id)); if (k) lights.push([(it.x + it.w / 2) * s, (it.y + it.h / 2) * s, k[1] * s, k[2]]); }
+      else if (part.type === 'hallway') for (let x = part.x + 2; x < part.x + part.w; x += 5) lights.push([x * s, (part.y + part.h / 2) * s, 1.8 * s, 0.8]);
+    }
+    lg.globalCompositeOperation = 'destination-out';
+    for (const [x, y, rad, k] of lights) { const gr = lg.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(0,0,0,${k})`); gr.addColorStop(0.55, `rgba(0,0,0,${k * 0.55})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); lg.fillStyle = gr; lg.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+    const g = this.g; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, 0, 0); g.restore();
+    // warm glow on top
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (const [x, y, rad, k] of lights) { const gr = g.createRadialGradient(x, y, 0, x, y, rad * 0.7); gr.addColorStop(0, `rgba(255,150,60,${0.22 * k * a / 0.62})`); gr.addColorStop(1, 'rgba(255,120,40,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+    g.restore();
   }
   drawCard() {
     const t = this.hover; if (!t || t.floor !== this.floor) return;
@@ -282,13 +320,16 @@ export class InnMap {
   }
   drawLabel(r) {
     const g = this.g, s = this.cell; if (s < 13) return;
-    const fs = Math.max(10, Math.min(18, s * 0.5));
-    g.font = `600 ${fs}px Cinzel, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'top';
+    // a small carved name board hung just inside the top wall, readable at any zoom
+    const fs = Math.max(12, Math.min(22, s * 0.6));
+    g.font = `700 ${fs}px Cinzel, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const label = r.name + (r.occupant ? ' · occupied' : '') + (r.facility && !r.facility.furnished ? ' (unfurnished)' : '');
-    const tx = (r.x + r.w / 2) * s, ty = r.y * s + Math.max(4, s * 0.18);
-    const wdt = g.measureText(label).width;
-    g.fillStyle = 'rgba(230,213,174,0.82)'; g.fillRect(tx - wdt / 2 - 5, ty - 2, wdt + 10, fs + 5);
-    g.fillStyle = r.occupant ? '#6b3d12' : INK; g.fillText(label, tx, ty);
+    const tx = (r.x + r.w / 2) * s, ty = r.y * s + s * 0.5 + fs * 0.6;
+    const wdt = Math.min(g.measureText(label).width, (r.w - 0.6) * s), h = fs + 8, x0 = tx - wdt / 2 - 8;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 4; g.shadowOffsetY = 2;
+    g.fillStyle = '#4a2e18'; g.beginPath(); g.roundRect ? g.roundRect(x0, ty - h / 2, wdt + 16, h, 3) : g.rect(x0, ty - h / 2, wdt + 16, h); g.fill(); g.restore();
+    g.strokeStyle = 'rgba(214,190,150,.55)'; g.lineWidth = 1; g.strokeRect(x0 + 2.5, ty - h / 2 + 2.5, wdt + 11, h - 5);
+    g.fillStyle = r.occupant ? '#f3c98a' : '#f1e2c2'; g.fillText(label, tx, ty + 1, wdt);
   }
   drawFurniture(r) {
     const L = r.type !== 'hallway' && decorFor(r);

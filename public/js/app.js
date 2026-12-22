@@ -29,7 +29,7 @@ function connect(name) {
     const m = JSON.parse(ev.data);
     if (m.type === 'needName') { localStorage.removeItem('ogg_pid'); return showGate(m.innName); }
     if (m.type === 'hello') { role = m.role; playerId = m.playerId; if (playerId) localStorage.setItem('ogg_pid', playerId); S = m.state; boot(); if (role === 'owner') boardPicture(); }
-    if (m.type === 'state') { S = m.state; render(); if (role === 'owner') boardPicture(); }
+    if (m.type === 'state') { S = m.state; map?.setState(S, role, playerId); queueRender(); if (role === 'owner') boardPicture(); }
     if (m.type === 'error') { toast(m.error, true); waiting.get(m.id)?.(null); waiting.delete(m.id); }
     if (m.type === 'ok') { waiting.get(m.id)?.(m.result || {}); waiting.delete(m.id); }
   };
@@ -128,6 +128,7 @@ function bindGlobal() {
       case 'floor.delete': if (confirm('Delete this floor and every room on it?')) send('floor.delete', { id: map.floor }); break;
       case 'edit': map.edit = !map.edit; map.selected = null; ui.selectedRoom = null; render(true); break;
       case 'center': map.centerOn(map.floor); break;
+      case 'lamp': localStorage.setItem('ogg_light', localStorage.getItem('ogg_light') === 'off' ? 'on' : 'off'); render(true); break;
       case 'room.add': {
         const type = $('#newRoomType').value; const grand = type === 'hall';
         const p = map.toCell(map.w / 2, map.h / 2);
@@ -212,6 +213,55 @@ function bindGlobal() {
   $('#openSign').onclick = () => owner() && send('tavern.set', { open: !S.tavern.open });
   $('#inviteBtn')?.addEventListener('click', () => { ui.invite = !ui.invite; renderInvite(); });
   document.addEventListener('focusout', () => setTimeout(() => { if (pendingSheet) render(); }, 0));
+  // Shortcuts: M map · B board · N menu · F fit · E edit (owner) · L lamplight · 1–9 floors · O open or close (owner)
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    const k = e.key.toLowerCase(); let hit = true;
+    if (k === 'm') { ui.view = 'map'; } else if (k === 'b') { ui.view = 'board'; } else if (k === 'n') { ui.view = 'menu'; }
+    else if (k === 'f' && ui.view === 'map') map.centerOn(map.floor);
+    else if (k === 'e' && owner() && ui.view === 'map') { map.edit = !map.edit; map.selected = null; ui.selectedRoom = null; }
+    else if (k === 'l') localStorage.setItem('ogg_light', localStorage.getItem('ogg_light') === 'off' ? 'on' : 'off');
+    else if (k === 'o' && owner()) send('tavern.set', { open: !S.tavern.open });
+    else if (/^[1-9]$/.test(k) && S.floors[+k - 1]) { ui.view = 'map'; map.floor = S.floors[+k - 1].id; map.centerOn(map.floor); }
+    else hit = false;
+    if (hit) { e.preventDefault(); render(true); }
+  });
+}
+
+
+// ---------- Steady redraws ----------
+// The Inn sends its state 20 times a second. The map takes every update; the panels redraw at most 5 times a
+// second, and only the parts that changed are touched, so buttons stay put under the cursor and boxes keep focus.
+let renderTimer = 0, lastRender = 0;
+function queueRender() {
+  if (renderTimer) return;
+  const wait = Math.max(0, 200 - (performance.now() - lastRender));
+  renderTimer = setTimeout(() => { renderTimer = 0; lastRender = performance.now(); render(); }, wait);
+}
+function morph(el, html) {
+  if (!el || el._html === html) return;
+  el._html = html;
+  const t = document.createElement('template'); t.innerHTML = html;
+  patchKids(el, t.content);
+}
+function patchKids(a, b) {
+  const an = [...a.childNodes], bn = [...b.childNodes];
+  bn.forEach((n, i) => { if (i >= an.length) a.appendChild(n.cloneNode(true)); else patchNode(an[i], n); });
+  for (let i = bn.length; i < an.length; i++) an[i].remove();
+}
+function patchNode(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b.cloneNode(true)); return; }
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  const focused = a === document.activeElement;
+  if (a.tagName === 'TEXTAREA') { if (!focused && a.value !== b.textContent) a.value = b.textContent; return; }
+  if (a.tagName === 'INPUT') {
+    if (!focused) { const v = b.getAttribute('value') ?? ''; if (a.type === 'checkbox' || a.type === 'radio') a.checked = b.hasAttribute('checked'); else if (a.value !== v) a.value = v; }
+    return;
+  }
+  patchKids(a, b);
+  if (a.tagName === 'SELECT' && !focused) { const sel = [...b.options].findIndex((o) => o.hasAttribute('selected')); if (sel >= 0 && a.selectedIndex !== sel) a.selectedIndex = sel; }
 }
 
 // ---------- Render ----------
@@ -228,15 +278,14 @@ function render(force) {
   $('#coinP').textContent = R.money(S.inn.coin);
   const sign = $('#openSign'); sign.className = 'open-sign ' + (S.tavern.open ? 'open' : 'closed'); sign.textContent = S.tavern.open ? 'Open' : 'Closed';
   sign.title = owner() ? 'Flip the sign' : '';
-  $('#who').innerHTML = owner() ? `<b>Owner</b><br>${Object.keys(S.players).length} player(s)` : `<b>${esc(S.players[playerId]?.name)}</b><br>Guest`;
-  $('#views').innerHTML = [['map', 'Inn map'], ['board', 'Quest board'], ['menu', 'Living menu']].map(([v, l]) => `<button data-act="view" data-v="${v}" aria-pressed="${ui.view === v}">${l}</button>`).join('');
+  morph($('#who'), owner() ? `<b>Owner</b><br>${Object.keys(S.players).length} player(s)` : `<b>${esc(S.players[playerId]?.name)}</b><br>Guest`);
+  morph($('#views'), [['map', 'Inn map'], ['board', 'Quest board'], ['menu', 'Living menu']].map(([v, l]) => `<button data-act="view" data-v="${v}" aria-pressed="${ui.view === v}">${l}</button>`).join(''));
   $('#floorsBox').style.display = ui.view === 'map' ? '' : 'none';
-  $('#floors').innerHTML = S.floors.map((f) => `<button class="waydoor" data-act="floor" data-v="${f.id}" aria-pressed="${map.floor === f.id}">${esc(f.name)}</button>`).join('')
-    + (owner() ? `<div class="row" style="margin-top:8px"><button class="btn small" data-act="floor.add">Add</button><button class="btn small" data-act="floor.rename">Rename</button></div>` : '');
+  morph($('#floors'), S.floors.map((f) => `<button class="waydoor" data-act="floor" data-v="${f.id}" aria-pressed="${map.floor === f.id}">${esc(f.name)}</button>`).join('')
+    + (owner() ? `<div class="row" style="margin-top:8px"><button class="btn small" data-act="floor.add">Add</button><button class="btn small" data-act="floor.rename">Rename</button></div>` : ''));
   renderStage(force);
   const sheet = $('#sheet');
-  if (!force && sheet.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { pendingSheet = true; }
-  else { pendingSheet = false; renderLedger(); }
+  renderLedger();
   if (ui.invite) renderInvite();
   const us = $('#updateSlot');
   if (us) {
@@ -244,40 +293,36 @@ function render(force) {
     const html = u.status === 'downloading' ? `<span class="plaque"><b>${u.progress || 0}%</b><span>Downloading update</span></span>`
       : u.status === 'installing' ? '<span class="plaque"><b>Installing…</b><span>Back in a moment</span></span>'
       : u.available ? `<button class="btn ember" data-act="update.install">Update to ${esc(u.latest)}</button>` : '';
-    if (us.innerHTML !== html) us.innerHTML = html;
+    morph(us, html);
   }
 }
 
+const lampBtn = () => `<button class="btn small" data-act="lamp" title="Night falls on the map with the Inn's clock">Lamplight: ${localStorage.getItem('ogg_light') === 'off' ? 'off' : 'on'}</button>`;
 let lastOther = '';
 function renderStage(force) {
   const isMap = ui.view === 'map';
   $('#map').style.visibility = isMap ? 'visible' : 'hidden';
   $('#mapHint').style.display = isMap ? '' : 'none';
-  $('#mapTools').innerHTML = isMap ? (owner() ? `
+  morph($('#mapTools'), isMap ? (owner() ? `
     <button class="btn small ${map.edit ? 'mithril' : ''}" data-act="edit">${map.edit ? 'Done editing' : 'Edit layout'}</button>
     ${map.edit ? `<select id="newRoomType" style="width:auto">${Object.entries(R.ROOM_TYPES).filter(([k]) => k !== 'resident').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
     <button class="btn small" data-act="room.add">Add room</button>` : ''}
     <button class="btn small" data-act="token.add">Place token</button>
-    <button class="btn small" data-act="center">Fit floor</button>` : `<button class="btn small" data-act="center">Fit floor</button>`) : '';
+    <button class="btn small" data-act="center">Fit floor</button>${lampBtn()}` : `<button class="btn small" data-act="center">Fit floor</button>${lampBtn()}`) : '');
   $('#mapHint').textContent = map.edit ? `Drag rooms to move them, drag the silver knob to resize. Rooms used: ${usedUnits()} of ${R.roomCap(S.inn)}.`
-    : owner() ? 'Drag any token. Scroll to zoom, drag the parchment to pan.' : 'Drag your token (the one with the blue halo). Scroll to zoom.';
+    : owner() ? 'Drag any token. Scroll to zoom, drag to pan. Keys: 1–9 floors · F fit · E edit · L lamplight · O open sign' : 'Drag your token (the one with the blue halo). Scroll to zoom. Keys: 1–9 floors · F fit · L lamplight';
   renderInspector();
   const other = $('#otherView');
-  if (isMap) { other.innerHTML = ''; lastOther = ''; return; }
+  if (isMap) { morph(other, ''); lastOther = ''; return; }
   const html = ui.view === 'board' ? boardHTML() : menuHTML();
-  if (html === lastOther && !force) return;
-  if (other.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && !force) return;
-  const scroll = other.firstElementChild?.scrollTop || 0;
-  other.innerHTML = html; lastOther = html;
-  if (other.firstElementChild) other.firstElementChild.scrollTop = scroll;
+  morph(other, html); lastOther = html;
 }
 
 function renderInspector() {
   const box = $('#inspector'); if (!box) return;
   const r = S.rooms.find((x) => x.id === ui.selectedRoom);
-  if (!map.edit || !r || ui.view !== 'map') { box.innerHTML = ''; return; }
-  if (box.contains(document.activeElement)) return;
-  box.innerHTML = `<div class="inspector parchment">
+  if (!map.edit || !r || ui.view !== 'map') { morph(box, ''); return; }
+  morph(box, `<div class="inspector parchment">
     <h3>${esc(r.name)}</h3>
     <label>Name<input type="text" data-room="name" value="${esc(r.name)}"></label>
     <label>Kind<select data-room="type">${Object.entries(R.ROOM_TYPES).map(([k, v]) => `<option value="${k}" ${r.type === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
@@ -290,7 +335,7 @@ function renderInspector() {
     ${(r.wings || []).map((w, i) => `<div class="row wingrow">${['dx', 'dy', 'w', 'h'].map((k) => `<label>${{ dx: 'Across', dy: 'Down', w: 'Width', h: 'Depth' }[k]}<input type="number" data-wing="${i}:${k}" value="${w[k]}"></label>`).join('')}<button class="btn small danger" data-act="wing.remove" data-i="${i}" title="Remove this wing">✕</button></div>`).join('')}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 10px">${['left', 'right', 'top', 'bottom'].map((d) => `<button class="btn small" data-act="wing.add" data-side="${d}">Wing ${d === 'top' ? 'up' : d === 'bottom' ? 'down' : d}</button>`).join('')}</div>
     <button class="btn small danger" data-act="room.delete" data-id="${r.id}">Delete room</button>
-  </div>`;
+  </div>`);
 }
 
 function renderLedger() {
@@ -298,10 +343,11 @@ function renderLedger() {
     ? [['inn', 'Inn'], ['hearth', 'Hearth'], ['build', 'Build'], ['people', 'Residents'], ['tavern', 'Tavern'], ['log', 'Chronicle']]
     : [['inn', 'Inn'], ['tavern', 'My tab'], ['log', 'Chronicle']];
   if (!drawers.some(([k]) => k === ui.drawer)) ui.drawer = 'inn';
-  $('#drawers').innerHTML = drawers.map(([k, l]) => `<button role="tab" data-act="drawer" data-v="${k}" aria-pressed="${ui.drawer === k}">${l}</button>`).join('');
-  const sheet = $('#sheet'); const st = sheet.scrollTop;
-  sheet.innerHTML = ({ inn: innHTML, hearth: hearthHTML, build: buildHTML, people: peopleHTML, tavern: owner() ? tavernHTML : tabHTML, log: logHTML })[ui.drawer]();
-  if (ui.drawer === 'log') { const c = $('.chronicle', sheet); sheet.scrollTop = sheet.scrollHeight; } else sheet.scrollTop = st;
+  morph($('#drawers'), drawers.map(([k, l]) => `<button role="tab" data-act="drawer" data-v="${k}" aria-pressed="${ui.drawer === k}">${l}</button>`).join(''));
+  const sheet = $('#sheet'); const atBottom = sheet.scrollHeight - sheet.scrollTop - sheet.clientHeight < 40;
+  if (sheet.dataset.drawer !== ui.drawer) { sheet.dataset.drawer = ui.drawer; sheet._html = null; sheet.innerHTML = ''; sheet.scrollTop = 0; }
+  morph(sheet, ({ inn: innHTML, hearth: hearthHTML, build: buildHTML, people: peopleHTML, tavern: owner() ? tavernHTML : tabHTML, log: logHTML })[ui.drawer]());
+  if (ui.drawer === 'log' && (atBottom || !sheet._seen)) { sheet.scrollTop = sheet.scrollHeight; sheet._seen = true; }
 }
 
 function deadBanner() { return S.inn.dead ? `<div class="banner">The owner is dead. The hearth is cold.${owner() ? ' <button class="btn small" data-act="revive">They return</button>' : ''}</div>` : ''; }
@@ -372,7 +418,7 @@ function buildHTML() {
   const ups = R.UPGRADES.map((u) => {
     const have = S.inn.bought[u.id] || 0; const maxed = u.max && have >= u.max; const locked = u.minTier && n < u.minTier;
     const cost = maxed ? null : u.cost(S.inn);
-    return `<li><div class="grow"><b>${u.name}</b>${have ? ` <span class="muted">×${have}</span>` : ''}<small>${u.effect}. ${u.mats}. ${u.req}.</small></div>
+    return `<li><div class="grow"><b>${u.name}</b>${have ? ` <span class="muted">×${have}</span>` : ''}<small>${[u.effect, u.mats, u.req].filter((x) => x && x !== 'None').join('. ')}.</small></div>
       ${maxed ? '<span class="muted">Max</span>' : `<span class="cost">${cost?.toLocaleString()}</span><button class="btn small" data-act="buy" data-id="${u.id}" ${locked || S.inn.bank < cost ? 'disabled' : ''}>${locked ? `Tier ${ROMAN[u.minTier - 1]}` : 'Buy'}</button>`}</li>`;
   }).join('');
   const list = ui.facKind === 'basic' ? R.BASIC_FACILITIES : R.ADVANCED_FACILITIES;

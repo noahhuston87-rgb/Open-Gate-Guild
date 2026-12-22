@@ -6,10 +6,10 @@ OutFile "..\dist\OpenGateGuild.exe"
 Icon "emblem.ico"
 SilentInstall silent
 RequestExecutionLevel user
-VIProductVersion "1.8.0.0"
+VIProductVersion "1.8.1.0"
 VIAddVersionKey "ProductName" "Open Gate Guild"
 VIAddVersionKey "FileDescription" "Open Gate Guild"
-VIAddVersionKey "FileVersion" "1.8.0"
+VIAddVersionKey "FileVersion" "1.8.1"
 Section
   ${GetParameters} $0
   ExecShell "open" "$EXEDIR\OpenGateGuild-Server.exe" '"$EXEDIR\app\boot.cjs" $0' SW_HIDE
