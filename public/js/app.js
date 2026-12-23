@@ -11,7 +11,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const EMBLEM = await fetch('/img/emblem.svg').then((r) => r.text()).catch(() => '');
 
-const ui = { view: 'map', drawer: 'inn', selectedRoom: null, invite: false, facKind: 'basic' };
+const ui = { view: 'map', drawer: 'inn', selectedRoom: null, invite: false, facKind: 'basic', open: new Set(JSON.parse(localStorage.getItem('ogg_open') || '[]')) };
+// A folded section that remembers whether it was left open
+const fold = (key, title, body, hint = '') => `<details class="fold" data-fold="${key}" ${ui.open.has(key) ? 'open' : ''}><summary><span>${title}</span>${hint ? `<small>${hint}</small>` : ''}</summary><div class="fold-body">${body}</div></details>`;
+// A figure with a label and an optional gauge
+const tile = (label, value, of, cls = '') => `<div class="tile ${cls}"><b>${value}</b><span>${label}</span>${of ? `<div class="bar"><i style="width:${pct(...of)}%"></i></div>` : ''}</div>`;
 let S = null, role = 'player', playerId = null, ws = null, map = null, msgId = 0;
 const waiting = new Map();
 
@@ -74,20 +78,24 @@ function boot() {
     <header class="beam wood">
       <div class="sign">${EMBLEM}<div><h1 id="innName"></h1><small id="innSub"></small></div></div>
       <div class="spacer"></div>
-      <div class="plaque hide-sm"><b id="clock"></b><span>Inn time</span></div>
-      <div class="plaque"><b id="tierP"></b><span>Tier</span></div>
-      <div class="plaque ember"><b id="embersP"></b><span>Embers</span></div>
-      <div class="plaque"><b id="coinP"></b><span>Coin purse</span></div>
-      <button class="open-sign" id="openSign"></button>
-      ${owner() ? '<span id="updateSlot"></span><button class="btn mithril" id="inviteBtn">Invite players</button>' : ''}
-      <div class="who" id="who"></div>
+      <div class="status" role="group" aria-label="The Inn right now">
+        <button class="open-sign" id="openSign"></button>
+        <div class="plaque hide-sm"><b id="clock"></b><span>Inn time</span></div>
+        <div class="plaque"><b id="tierP"></b><span>Tier</span></div>
+        <div class="plaque ember"><b id="embersP"></b><span>Embers</span></div>
+        <div class="plaque"><b id="coinP"></b><span>Coin purse</span></div>
+      </div>
+      <div class="actions">
+        ${owner() ? '<span id="updateSlot"></span><button class="btn mithril" id="inviteBtn">Invite players</button>' : ''}
+        <div class="who" id="who"></div>
+      </div>
     </header>
     <div class="scales"></div>
     <div class="main">
       <nav class="rail wood" aria-label="Views and floors">
         <div><h2>Views</h2><div class="tabs-v" id="views"></div></div>
-        <div id="floorsBox"><h2>Waydoors</h2><div id="floors"></div></div>
-        <div class="rail-foot"><button class="btn small" id="soundBtn" data-act="sound"></button></div>
+        <div id="floorsBox"><h2>Floors</h2><div id="floors"></div></div>
+        <div class="rail-foot"><div id="undoSlot"></div><button class="btn small" id="soundBtn" data-act="sound"></button></div>
       </nav>
       <section class="stage">
         <div class="frame mithril-frame wood">
@@ -117,6 +125,13 @@ function boot() {
 }
 
 function bindGlobal() {
+  // note the change on the click itself, so a redraw in between can't fold it back
+  document.addEventListener('click', (e) => { const d = e.target.closest?.('summary')?.parentElement; const k = d?.dataset?.fold; if (k) { if (d.open) ui.open.delete(k); else ui.open.add(k); } }, true);
+  document.addEventListener('toggle', (e) => {
+    const k = e.target?.dataset?.fold; if (!k) return;
+    if (e.target.open) ui.open.add(k); else ui.open.delete(k);
+    try { localStorage.setItem('ogg_open', JSON.stringify([...ui.open])); } catch {}
+  }, true);
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act, d = b.dataset;
@@ -291,7 +306,9 @@ function render(force) {
   $('#coinP').textContent = R.money(S.inn.coin);
   const sign = $('#openSign'); sign.className = 'open-sign ' + (S.tavern.open ? 'open' : 'closed'); sign.textContent = S.tavern.open ? 'Open' : 'Closed';
   sign.title = owner() ? 'Flip the sign' : '';
-  morph($('#who'), owner() ? `<b>Owner</b><br>${Object.keys(S.players).length} player(s)` : `<b>${esc(S.players[playerId]?.name)}</b><br>Guest`);
+  const nP = Object.keys(S.players).length;
+  morph($('#who'), owner() ? `<b>Owner</b>${nP ? `<br>${nP} player${nP > 1 ? 's' : ''} here` : '<br>No players yet'}` : `<b>${esc(S.players[playerId]?.name)}</b><br>Guest`);
+  morph($('#undoSlot'), owner() ? undoBtn() : '');
   morph($('#views'), [['map', 'Inn map'], ['board', 'Quest board'], ['menu', 'Living menu']].map(([v, l]) => `<button data-act="view" data-v="${v}" aria-pressed="${ui.view === v}">${l}</button>`).join(''));
   $('#floorsBox').style.display = ui.view === 'map' ? '' : 'none';
   morph($('#floors'), S.floors.map((f) => `<button class="waydoor" data-act="floor" data-v="${f.id}" aria-pressed="${map.floor === f.id}">${esc(f.name)}</button>`).join('')
@@ -301,7 +318,7 @@ function render(force) {
   renderLedger();
   if (ui.invite) renderInvite();
   renderGuest(); renderEvent(); sound.update(S); map.pinned = ui.guest;
-  const sb = $('#soundBtn'); if (sb) sb.textContent = sound.on ? 'Sound: on' : 'Sound: off';
+  const sb = $('#soundBtn'); if (sb) { sb.textContent = sound.on ? 'Sound on' : 'Sound off'; sb.setAttribute('aria-pressed', sound.on); }
   const us = $('#updateSlot');
   if (us) {
     const u = S.update || {};
@@ -318,14 +335,13 @@ function renderStage(force) {
   const isMap = ui.view === 'map';
   $('#map').style.visibility = isMap ? 'visible' : 'hidden';
   $('#mapHint').style.display = isMap ? '' : 'none';
-  morph($('#mapTools'), isMap ? (owner() ? `
-    <button class="btn small ${map.edit ? 'mithril' : ''}" data-act="edit">${map.edit ? 'Done editing' : 'Edit layout'}</button>
+  const viewTools = `<div class="toolgroup right"><button class="btn small" data-act="center" title="F">Fit floor</button>${lampBtn()}</div>`;
+  morph($('#mapTools'), isMap ? (owner() ? `<div class="toolgroup">
+    <button class="btn small ${map.edit ? 'mithril' : ''}" data-act="edit" title="E">${map.edit ? 'Done editing' : 'Edit layout'}</button>
     ${map.edit ? `<select id="newRoomType" style="width:auto">${Object.entries(R.ROOM_TYPES).filter(([k]) => k !== 'resident').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
-    <button class="btn small" data-act="room.add">Add room</button>` : ''}
-    <button class="btn small" data-act="token.add">Place token</button>
-    <button class="btn small" data-act="center">Fit floor</button>${lampBtn()}` : `<button class="btn small" data-act="center">Fit floor</button>${lampBtn()}`) : '');
+    <button class="btn small" data-act="room.add">Add room</button>` : `<button class="btn small" data-act="token.add">Place token</button>`}</div>${viewTools}` : viewTools) : '');
   $('#mapHint').textContent = map.edit ? `Drag rooms to move them, drag the silver knob to resize. Rooms used: ${usedUnits()} of ${R.roomCap(S.inn)}.`
-    : owner() ? 'Drag any token. Scroll to zoom, drag to pan. Keys: 1–9 floors · F fit · E edit · L lamplight · O open sign' : 'Drag your token (the one with the blue halo). Scroll to zoom. Keys: 1–9 floors · F fit · L lamplight';
+    : owner() ? 'Click a guest to see who they are. Drag tokens to move them, scroll to zoom.' : 'Drag your token (the one with the blue halo). Scroll to zoom.';
   renderInspector();
   const other = $('#otherView');
   if (isMap) { morph(other, ''); lastOther = ''; return; }
@@ -355,7 +371,7 @@ function renderInspector() {
 
 function renderLedger() {
   const drawers = owner()
-    ? [['inn', 'Inn'], ['hearth', 'Hearth'], ['build', 'Build'], ['people', 'Residents'], ['tavern', 'Tavern'], ['log', 'Chronicle']]
+    ? [['inn', 'Inn'], ['tavern', 'Tavern'], ['hearth', 'Hearth'], ['build', 'Build'], ['people', 'People'], ['log', 'Chronicle']]
     : [['inn', 'Inn'], ['tavern', 'My tab'], ['log', 'Chronicle']];
   if (!drawers.some(([k]) => k === ui.drawer)) ui.drawer = 'inn';
   morph($('#drawers'), drawers.map(([k, l]) => `<button role="tab" data-act="drawer" data-v="${k}" aria-pressed="${ui.drawer === k}">${l}</button>`).join(''));
@@ -365,57 +381,58 @@ function renderLedger() {
   if (ui.drawer === 'log' && (atBottom || !sheet._seen)) { sheet.scrollTop = sheet.scrollHeight; sheet._seen = true; }
 }
 
-function undoBar() {
-  if (!owner()) return '';
-  const b = S.backups || {};
-  return `<div class="undobar"><button class="btn small" data-act="undo" ${S.undoLabel ? '' : 'disabled'} title="Ctrl+Z">${S.undoLabel ? `Undo ${esc(S.undoLabel)}` : 'Nothing to undo'}</button>
-    <span class="muted">${b.error ? 'Backups failed: ' + esc(b.error) : b.last ? `Daily backup saved ${b.last} · ${b.count} kept` : 'First backup in a moment'}</span></div>`;
+function backupLine() { const b = S.backups || {}; return b.error ? 'Backups failed: ' + esc(b.error) : b.last ? `Daily backup saved ${b.last}, ${b.count} kept` : 'First backup in a moment'; }
+function undoBtn() {
+  return `<button class="btn small undo" data-act="undo" ${S.undoLabel ? '' : 'disabled'} title="Ctrl+Z. ${backupLine()}">${S.undoLabel ? `Undo ${esc(S.undoLabel)}` : 'Nothing to undo'}</button>`;
 }
 function deadBanner() { return S.inn.dead ? `<div class="banner">The owner is dead. The hearth is cold.${owner() ? ' <button class="btn small" data-act="revive">They return</button>' : ''}</div>` : ''; }
 
 function innHTML() {
   const n = tierN(), t = tier(), next = R.TIERS[n];
   const items = S.items.length ? S.items.map((i) => `${esc(i.name)} (${i.mode === 'inn' ? 'Inn' : 'Occupant'} mode)`).join(', ') : 'None linked';
-  return `${deadBanner()}${undoBar()}
-  <div class="tierbadge"><div class="roman">${ROMAN[n - 1]}</div><div><b>${t.name}</b><div class="muted">${next ? `Tier ${ROMAN[n]} needs level ${next.minLevel} and ${next.minEmbers.toLocaleString()} lifetime Embers.` : 'The highest tier. Keep 25,000 lifetime Embers to hold it.'}</div></div></div>
-  ${next ? `<p class="muted" style="margin-top:8px">Lifetime Embers ${Math.floor(S.inn.lifetime).toLocaleString()} / ${next.minEmbers.toLocaleString()}</p><div class="bar ember"><i style="width:${pct(S.inn.lifetime, next.minEmbers)}%"></i></div>` : ''}
-  <h3>The Inn</h3>
-  <dl class="facts">
+  const slots = t.slots === Infinity ? null : R.facilitySlots(S.inn);
+  const tk = S.tokens.find((x) => x.owner === 'owner');
+  const u = S.update || {};
+  return `${deadBanner()}
+  <div class="tierbadge"><div class="roman">${ROMAN[n - 1]}</div><div class="grow"><b>${t.name}</b>
+    ${next ? `<div class="muted">Tier ${ROMAN[n]} at level ${next.minLevel} and ${next.minEmbers.toLocaleString()} lifetime Embers</div><div class="bar ember"><i style="width:${pct(S.inn.lifetime, next.minEmbers)}%"></i></div><div class="muted small">${Math.floor(S.inn.lifetime).toLocaleString()} of ${next.minEmbers.toLocaleString()}</div>` : '<div class="muted">The highest tier. Keep 25,000 lifetime Embers to hold it.</div>'}</div></div>
+  <div class="tiles">
+    ${tile('Rooms used', `${usedUnits()} / ${R.roomCap(S.inn)}`, [usedUnits(), R.roomCap(S.inn)])}
+    ${tile('Facility slots', `${usedSlots()} / ${slots ?? '∞'}`, slots ? [usedSlots(), slots] : null)}
+    ${tile('Residents', `${S.residents.length} / ${t.residents}`, [S.residents.length, t.residents])}
+    ${tile('Hearthkin', R.hearthkinCount(S.inn))}
+  </div>
+  <h3>Pools</h3>
+  <div class="pool"><span>Reagents</span><b>${Math.floor(S.inn.reagents)} / ${Math.floor(S.inn.maxReagents || t.reagents)}</b></div>
+  <div class="bar"><i style="width:${pct(S.inn.reagents, S.inn.maxReagents || t.reagents)}%"></i></div>
+  <p class="muted small">Refills every ${t.refillHours} hours</p>
+  <div class="pool"><span>Mending</span><b>${Math.floor(S.inn.mendingPool)} / ${Math.floor(S.inn.maxMending || t.mending)}</b></div>
+  <div class="bar"><i style="width:${pct(S.inn.mendingPool, S.inn.maxMending || t.mending)}%"></i></div>
+  ${fold('defence', 'Defences and reach', `<dl class="facts">
     <dt>AC / hit points</dt><dd>${t.ac} / ${t.hp.toLocaleString()}</dd>
     <dt>Damage threshold</dt><dd>${t.threshold}</dd>
-    <dt>Rooms used</dt><dd>${usedUnits()} / ${R.roomCap(S.inn)}</dd>
-    <dt>Facility slots used</dt><dd>${usedSlots()} / ${t.slots === Infinity ? '∞' : R.facilitySlots(S.inn)}</dd>
-    <dt>Hearthkin</dt><dd>${R.hearthkinCount(S.inn)}</dd>
-    <dt>Residents</dt><dd>${S.residents.length} / ${t.residents}</dd>
+    <dt>Ward DC</dt><dd>${R.wardDC(S.inn)}</dd>
+    <dt>Hearth Mastery</dt><dd>+${t.mastery}</dd>
     <dt>Cellar</dt><dd>${t.cellar}</dd>
     <dt>Outside footprint</dt><dd>${t.footprint}</dd>
-    <dt>Hearth Mastery</dt><dd>+${t.mastery}</dd>
-    <dt>Ward DC</dt><dd>${R.wardDC(S.inn)}</dd>
-    <dt>Linked items</dt><dd>${S.items.length} / ${n}</dd>
-  </dl>
-  <h3>Pools</h3>
-  <p class="muted">Reagents ${Math.floor(S.inn.reagents)} / ${Math.floor(S.inn.maxReagents || t.reagents)} units · refill every ${t.refillHours} h</p>
-  <div class="bar"><i style="width:${pct(S.inn.reagents, S.inn.maxReagents || t.reagents)}%"></i></div>
-  <p class="muted">Mending ${Math.floor(S.inn.mendingPool)} / ${Math.floor(S.inn.maxMending || t.mending)}</p>
-  <div class="bar"><i style="width:${pct(S.inn.mendingPool, S.inn.maxMending || t.mending)}%"></i></div>
-  <p class="muted">Magic items: ${items}</p>
-  ${owner() ? `<h3>The owner</h3>
-  <label>Inn name<input type="text" data-inn="name" value="${esc(S.inn.name)}"></label>
-  <div class="row" style="margin-top:6px"><label>Owner<input type="text" data-inn="ownerName" value="${esc(S.inn.ownerName)}"></label><label>Level<input type="number" data-inn="level" value="${S.inn.level}" min="1" max="30"></label></div>
-  <div class="row" style="margin-top:6px"><label>Con mod<input type="number" data-inn="conMod" value="${S.inn.conMod}"></label><label>Class level<input type="number" data-inn="classLevel" value="${S.inn.classLevel}"></label><label>Prof. bonus<input type="number" data-inn="pb" value="${S.inn.pb}"></label></div>
-  <p class="muted">Ward DC = Con modifier + level in one class + proficiency bonus.</p>
-  <h3>Edit the numbers</h3>
-  <p class="muted">Set any count directly. Coin is in copper (100 cp = 1 gp).</p>
+    <dt>Linked items</dt><dd>${S.items.length} / ${n}</dd></dl><p class="muted small">Magic items: ${items}</p>`, `AC ${t.ac}, Ward DC ${R.wardDC(S.inn)}`)}
+  ${owner() ? `
+  ${fold('owner', 'Owner and ward', `<label>Inn name<input type="text" data-inn="name" value="${esc(S.inn.name)}"></label>
+  <div class="row"><label>Owner<input type="text" data-inn="ownerName" value="${esc(S.inn.ownerName)}"></label><label>Level<input type="number" data-inn="level" value="${S.inn.level}" min="1" max="30"></label></div>
+  <div class="row"><label>Con mod<input type="number" data-inn="conMod" value="${S.inn.conMod}"></label><label>Class level<input type="number" data-inn="classLevel" value="${S.inn.classLevel}"></label><label>Prof. bonus<input type="number" data-inn="pb" value="${S.inn.pb}"></label></div>
+  <p class="muted small">Ward DC = Con modifier + level in one class + proficiency bonus.</p>`, `${esc(S.inn.ownerName)}, level ${S.inn.level}`)}
+  ${fold('numbers', 'Edit the numbers', `<p class="muted small">Set any count directly. Coin is in copper (100 cp = 1 gp).</p>
   <div class="row"><label>Embers banked<input type="number" min="0" data-inn="bank" value="${Math.floor(S.inn.bank)}"></label><label>Lifetime Embers<input type="number" min="0" data-inn="lifetime" value="${Math.floor(S.inn.lifetime)}"></label></div>
-  <div class="row" style="margin-top:6px"><label>Fed today<input type="number" min="0" data-inn="fedToday" value="${Math.floor(S.inn.fedToday)}"></label><label>Coin (cp)<input type="number" min="0" data-inn="coin" value="${Math.floor(S.inn.coin)}"></label></div>
-  <div class="row" style="margin-top:6px"><label>Reagents<input type="number" min="0" data-inn="reagents" value="${Math.floor(S.inn.reagents)}"></label><label>Mending pool<input type="number" min="0" data-inn="mendingPool" value="${Math.floor(S.inn.mendingPool)}"></label></div>
-  <div class="row" style="margin-top:6px"><label>Day<input type="number" min="1" data-inn="day" value="${S.clock.day}"></label><label>Hour (0–23.9)<input type="number" min="0" max="23.9" step="0.5" data-inn="hour" value="${(S.clock.minute / 60).toFixed(1)}"></label></div>
-  <div class="row" style="margin-top:6px"><label>Guests served<input type="number" min="0" data-inn="served" value="${S.stats.served}"></label><label>Nights rented<input type="number" min="0" data-inn="nightsRented" value="${S.stats.nightsRented}"></label></div>
-  ${(() => { const tk = S.tokens.find((t) => t.owner === 'owner'); return tk ? `<h3>Your token</h3><div class="row"><span style="flex:none">${tk.image ? `<img src="${tk.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Portrait for ${esc(tk.name)}<input type="file" accept="image/*" data-portrait="${tk.id}"></label></div>` : ''; })()}
-  <h3>App</h3>
-  ${(() => { const u = S.update || {}; return `<p>Version <b>${esc(u.current || '?')}</b>${u.available ? ` · <b>${esc(u.latest)}</b> is available` : u.latest ? ' · up to date' : ''}${u.status === 'checking' ? ' · checking…' : ''}${u.error && u.status === 'error' ? ` · ${esc(u.error)}` : ''}</p>
-  <div class="row" style="margin-bottom:10px"><button class="btn small" data-act="update.check">Check for updates</button>${u.available ? `<button class="btn small ember" data-act="update.install">Install ${esc(u.latest)}</button>` : ''}</div>`; })()}
-  <p class="muted">Guest portraits: <a href="https://jonaspeheim.itch.io/lemurs-portraits" target="_blank" rel="noopener">Lemur's Fantasy Portraits</a> by Jon Aspeheim and 100 Human, Elf and Dwarf Faces by <a href="https://gatlingart.itch.io/" target="_blank" rel="noopener">GatlingArt</a>, all <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to ink and resized. Races without a drawing get a portrait drawn by the app. Furniture, floors and animals: <a href="https://2minutetabletop.com" target="_blank" rel="noopener">2-Minute Tabletop</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>, recolored.</p><div class="row"><button class="btn small" data-act="quit">Close the Inn app</button><button class="btn small danger" data-act="reset">Rebuild from scratch</button></div>` : ''}`;
+  <div class="row"><label>Fed today<input type="number" min="0" data-inn="fedToday" value="${Math.floor(S.inn.fedToday)}"></label><label>Coin (cp)<input type="number" min="0" data-inn="coin" value="${Math.floor(S.inn.coin)}"></label></div>
+  <div class="row"><label>Reagents<input type="number" min="0" data-inn="reagents" value="${Math.floor(S.inn.reagents)}"></label><label>Mending pool<input type="number" min="0" data-inn="mendingPool" value="${Math.floor(S.inn.mendingPool)}"></label></div>
+  <div class="row"><label>Day<input type="number" min="1" data-inn="day" value="${S.clock.day}"></label><label>Hour (0–23.9)<input type="number" min="0" max="23.9" step="0.5" data-inn="hour" value="${(S.clock.minute / 60).toFixed(1)}"></label></div>
+  <div class="row"><label>Guests served<input type="number" min="0" data-inn="served" value="${S.stats.served}"></label><label>Nights rented<input type="number" min="0" data-inn="nightsRented" value="${S.stats.nightsRented}"></label></div>`, 'Embers, coin, pools, clock')}
+  ${tk ? fold('token', 'Your token', `<div class="row"><span style="flex:none">${tk.image ? `<img src="${tk.image}" width="56" height="56" style="border-radius:50%;border:3px solid #8796a8">` : ''}</span><label>Portrait for ${esc(tk.name)}<input type="file" accept="image/*" data-portrait="${tk.id}"></label></div>`, esc(tk.name)) : ''}
+  ${fold('app', 'App, backups and credits', `<p>Version <b>${esc(u.current || '?')}</b>${u.available ? `, <b>${esc(u.latest)}</b> is available` : u.latest ? ', up to date' : ''}${u.status === 'checking' ? ', checking…' : ''}${u.error && u.status === 'error' ? `. ${esc(u.error)}` : ''}</p>
+  <div class="row"><button class="btn small" data-act="update.check">Check for updates</button>${u.available ? `<button class="btn small ember" data-act="update.install">Install ${esc(u.latest)}</button>` : ''}</div>
+  <p class="muted small">${backupLine()}.</p>
+  <p class="muted small">Guest portraits: <a href="https://jonaspeheim.itch.io/lemurs-portraits" target="_blank" rel="noopener">Lemur's Fantasy Portraits</a> by Jon Aspeheim and 100 Human, Elf and Dwarf Faces by <a href="https://gatlingart.itch.io/" target="_blank" rel="noopener">GatlingArt</a>, all <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to ink and resized. Races without a drawing get a portrait drawn by the app. Furniture, floors and animals: <a href="https://2minutetabletop.com" target="_blank" rel="noopener">2-Minute Tabletop</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>, recolored.</p>
+  <div class="row danger-zone"><button class="btn small" data-act="quit">Close the Inn app</button><button class="btn small danger" data-act="reset">Rebuild from scratch</button></div>`, `Version ${esc(u.current || '?')}`)}` : ''}`;
 }
 
 function hearthHTML() {
@@ -497,32 +514,40 @@ function takingsChart() {
 function tavernHTML() {
   const npcs = S.tokens.filter((t) => t.kind === 'npc');
   const tabs = Object.entries(S.tabs).filter(([, v]) => v > 0);
-  return `<h3>Tavern floor</h3>
-  <div class="row"><button class="btn ${S.tavern.open ? 'mithril' : ''}" data-act="tav.open">${S.tavern.open ? 'Flip to Closed' : 'Flip to Open'}</button><button class="btn" data-act="tav.pause">${S.tavern.paused ? 'Resume time' : 'Pause time'}</button></div>
-  <p class="muted">Inn time runs ${S.tavern.speed} minute(s) per second.</p>
+  const let_ = S.rooms.filter((r) => r.occupant).length;
+  return `<div class="controlbar">
+    <button class="btn ${S.tavern.open ? 'mithril' : ''}" data-act="tav.open">${S.tavern.open ? 'Close the doors' : 'Open the doors'}</button>
+    <div class="segmented" role="group" aria-label="Inn time speed">
+      <button class="${S.tavern.paused ? 'on' : ''}" data-act="tav.pause" title="${S.tavern.paused ? 'Resume time' : 'Pause time'}">${S.tavern.paused ? '▶' : '❚❚'}</button>
+      ${[1, 5, 20, 60].map((v) => `<button class="${S.tavern.speed === v && !S.tavern.paused ? 'on' : ''}" data-act="tav.speed" data-v="${v}" title="${v} inn minute${v > 1 ? 's' : ''} per second">${v}×</button>`).join('')}
+    </div>
+  </div>
+  <p class="muted small">${S.tavern.paused ? 'Time is paused.' : `Inn time runs ${S.tavern.speed} minute${S.tavern.speed > 1 ? 's' : ''} per second.`} About ${(S.tavern.crowd ?? 0).toFixed(1)} travelers an hour (${esc(S.tavern.crowdNote || 'normal')}).</p>
   ${activeEvents()}
-  <div class="row">${[1, 5, 20, 60].map((v) => `<button class="btn small ${S.tavern.speed === v && !S.tavern.paused ? 'mithril' : ''}" data-act="tav.speed" data-v="${v}">${v}×</button>`).join('')}</div>
+  <div class="tiles">
+    ${tile('Taken today', R.money(S.stats.revenueToday), null, 'money')}
+    ${tile('Orders today', S.stats.served)}
+    ${tile('Guests inside', npcs.length)}
+    ${tile('Rooms let tonight', let_)}
+  </div>
   ${takingsChart()}
-  <h3>Where the Inn stands</h3>
-  <label style="display:block">Region<select id="tavRegion">${Object.entries(REGIONS).map(([k, r]) => `<option value="${k}" ${S.tavern.region === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
-  <p class="muted">${esc(REGIONS[S.tavern.region]?.note || '')}</p>
-  <label style="display:block">District<select id="tavDistrict">${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}" ${S.tavern.district === k ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label>
-  <p class="muted">The district sets how rich the walk-ins are. Richer guests order finer food and drink and take better rooms.</p>
-  <h3>Who comes and goes</h3>
-  <p class="muted">Each in-game hour rolls a random crowd between these. Sometimes it's dead quiet, sometimes there's a rush, and some guests come in groups. Right now: ${(S.tavern.crowd ?? 0).toFixed(1)} per hour (${esc(S.tavern.crowdNote || 'normal')}).</p>
-  <div class="row"><label>Fewest travelers per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMin" value="${S.tavern.rateMin ?? 1}"></label><label>Most travelers per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMax" value="${S.tavern.rateMax ?? 5}"></label></div>
-  <div class="row" style="margin-top:6px"><label>Shortest stay (min)<input type="number" min="5" max="600" data-tav="stayMin" value="${S.tavern.stayMin ?? 30}"></label><label>Longest stay (min)<input type="number" min="5" max="600" data-tav="stayMax" value="${S.tavern.stayMax ?? 120}"></label></div>
-  <label style="display:block;margin-top:6px">Guest purses (1 = normal, 0.5 = half the money)<input type="number" min="0" max="20" step="0.1" data-tav="purse" value="${S.tavern.purse ?? 1}"></label>
-  <label style="display:block;margin-top:6px">Finest drink on tap<select id="tavDrink">${R.DRINKS.map((d) => `<option value="${d.rank}" ${S.tavern.drinkMax === d.rank ? 'selected' : ''}>${d.tier} (brewing check ${d.check})</option>`).join('')}</select></label>
-  <h3>Guests inside (${npcs.length})</h3>
-  <ul class="list guests">${npcs.slice(-12).reverse().map((t) => `<li><img src="${t.npc.portrait || face(t.npc.look)}" alt="" width="44" height="44"><div class="grow"><b>${esc(t.name)}</b>${t.npc.marked ? ' <span style="color:#b2382b">· Criminal\'s Mark</span>' : ''}<small>${esc(t.npc.wealth)} ${esc(t.npc.kin)} ${esc(t.npc.job)} · spent ${R.money(t.npc.spent)}</small></div></li>`).join('') || '<li class="muted">Nobody yet. Flip the sign to Open.</li>'}</ul>
-  <h3>Takings</h3>
-  <dl class="facts"><dt>Coin purse</dt><dd>${R.money(S.inn.coin)}</dd><dt>Taken today</dt><dd>${R.money(S.stats.revenueToday)}</dd><dt>Orders today</dt><dd>${S.stats.served}</dd><dt>Guests inside</dt><dd>${npcs.length}</dd><dt>Rooms let tonight</dt><dd>${S.rooms.filter((r) => r.occupant).length}</dd></dl>
-  <p><button class="btn small" data-act="coin">Add or spend coin</button></p>
+  <h3>Guests inside</h3>
+  <ul class="list guests">${npcs.slice(-12).reverse().map((t) => `<li><img src="${t.npc.portrait || face(t.npc.look)}" alt="" width="40" height="40"><div class="grow"><b>${esc(t.name)}</b>${t.npc.marked ? ' <span style="color:#b2382b">· Criminal\'s Mark</span>' : ''}<small>${esc(t.npc.wealth)} ${esc(t.npc.kin)} ${esc(t.npc.job)}, spent ${R.money(t.npc.spent)}</small></div></li>`).join('') || `<li class="muted">${S.tavern.open ? 'Nobody yet. Travelers drift in as the hours pass.' : 'Nobody yet. Open the doors to let travelers in.'}</li>`}</ul>
   <h3>Player tabs</h3>
   <ul class="list">${tabs.map(([id, v]) => `<li><div class="grow">${esc(S.players[id]?.name || 'Someone')}</div><span class="cost">${R.money(v)}</span><button class="btn small" data-act="tab.settle" data-id="${id}">Settled</button></li>`).join('') || '<li class="muted">No open tabs.</li>'}</ul>
   <h3>Recent orders</h3>
-  <ul class="list">${S.orders.slice(-8).reverse().map((o) => `<li><div class="grow">${esc(o.who)}: ${o.qty} × ${esc(o.name)}<small>${o.status === 'served' ? 'Served' : 'A Hearthkin is preparing it'}</small></div><span class="cost">${R.money(o.cp)}</span></li>`).join('') || '<li class="muted">No player orders yet.</li>'}</ul>`;
+  <ul class="list">${S.orders.slice(-8).reverse().map((o) => `<li><div class="grow">${esc(o.who)}: ${o.qty} × ${esc(o.name)}<small>${o.status === 'served' ? 'Served' : 'A Hearthkin is preparing it'}</small></div><span class="cost">${R.money(o.cp)}</span></li>`).join('') || '<li class="muted">No player orders yet.</li>'}</ul>
+  <div class="pool"><span>Coin purse</span><b>${R.money(S.inn.coin)}</b></div>
+  <p><button class="btn small" data-act="coin">Add or spend coin</button></p>
+  ${fold('crowd', 'Where the Inn stands', `<label>Region<select id="tavRegion">${Object.entries(REGIONS).map(([k, r]) => `<option value="${k}" ${S.tavern.region === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
+  <p class="muted small">${esc(REGIONS[S.tavern.region]?.note || '')}</p>
+  <label>District<select id="tavDistrict">${Object.entries(DISTRICTS).map(([k, d]) => `<option value="${k}" ${S.tavern.district === k ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label>
+  <p class="muted small">The district sets how rich the walk-ins are. Richer guests order finer food and drink and take better rooms.</p>
+  <label>Finest drink on tap<select id="tavDrink">${R.DRINKS.map((d) => `<option value="${d.rank}" ${S.tavern.drinkMax === d.rank ? 'selected' : ''}>${d.tier} (brewing check ${d.check})</option>`).join('')}</select></label>`, `${esc(REGIONS[S.tavern.region]?.name || '')}, ${esc(DISTRICTS[S.tavern.district]?.name || '')}`)}
+  ${fold('traffic', 'Who comes and goes', `<p class="muted small">Each inn hour rolls a random crowd between these. Sometimes it's dead quiet, sometimes there's a rush, and some guests come in groups.</p>
+  <div class="row"><label>Fewest per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMin" value="${S.tavern.rateMin ?? 1}"></label><label>Most per hour<input type="number" min="0" max="60" step="0.5" data-tav="rateMax" value="${S.tavern.rateMax ?? 5}"></label></div>
+  <div class="row"><label>Shortest stay (min)<input type="number" min="5" max="600" data-tav="stayMin" value="${S.tavern.stayMin ?? 30}"></label><label>Longest stay (min)<input type="number" min="5" max="600" data-tav="stayMax" value="${S.tavern.stayMax ?? 120}"></label></div>
+  <label>Guest purses (1 = normal, 0.5 = half the money)<input type="number" min="0" max="20" step="0.1" data-tav="purse" value="${S.tavern.purse ?? 1}"></label>`, `${S.tavern.rateMin ?? 1} to ${S.tavern.rateMax ?? 5} an hour`)}`;
 }
 
 function tabHTML() {
@@ -537,9 +562,9 @@ function tabHTML() {
 function logHTML() {
   const fmt = (e) => `${String(Math.floor(e.minute / 60)).padStart(2, '0')}:${String(Math.floor(e.minute % 60)).padStart(2, '0')}`;
   return `<div class="chronicle">${S.log.slice(-120).map((e) => `<div class="e ${e.kind}"><time>D${e.day} ${fmt(e)}</time>${esc(e.text)}</div>`).join('')}</div>
-  <div class="dicebar">${[['1d20', 'd20'], ['1d12', 'd12'], ['1d10', 'd10'], ['1d8', 'd8'], ['1d6', 'd6'], ['1d4', 'd4']].map(([x, l]) => `<button class="btn small" data-act="roll" data-expr="${x}">${l}</button>`).join('')}
+  <div class="talkbar"><div class="dicebar">${[['1d20', 'd20'], ['1d12', 'd12'], ['1d10', 'd10'], ['1d8', 'd8'], ['1d6', 'd6'], ['1d4', 'd4']].map(([x, l]) => `<button class="btn small" data-act="roll" data-expr="${x}">${l}</button>`).join('')}
     ${owner() ? `<button class="btn small ember" data-act="roll" data-expr="inn" title="d20 + Hearth Mastery">Inn check</button><button class="btn small ember" data-act="roll" data-expr="brew" title="d20 + Hearth Mastery">Brewing</button>` : ''}</div>
-  <form id="chatForm" class="row" style="margin-top:8px"><input type="text" name="text" placeholder="Say something, or /roll 2d6+3" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
+  <form id="chatForm" class="row"><input type="text" name="text" placeholder="Say something, or /roll 2d6+3" maxlength="300"><button class="btn small" style="flex:none">Say</button></form></div>`;
 }
 
 // Draws the quest board as a 1200x630 picture for Discord's link preview and sends it to the Inn.

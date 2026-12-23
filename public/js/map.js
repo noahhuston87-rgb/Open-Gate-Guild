@@ -222,7 +222,7 @@ export class InnMap {
   }
   drawLight(rooms) {
     const a = this.darkness(); if (a <= 0.01) return;
-    const s = this.cell, W = this.w * this.dpr, H = this.h * this.dpr;
+    const s = this.cell, W = Math.round(this.w * this.dpr), H = Math.round(this.h * this.dpr); if (!W || !H) return;
     const c = this._lc || (this._lc = document.createElement('canvas'));
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const lg = c.getContext('2d');
