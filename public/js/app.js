@@ -1,4 +1,5 @@
 import * as R from './rules.js';
+import { sound } from './sound.js';
 import { InnMap } from './map.js';
 import { REGIONS, DISTRICTS } from './regions.js';
 import { portrait, fileToPortrait } from './portrait.js';
@@ -86,6 +87,7 @@ function boot() {
       <nav class="rail wood" aria-label="Views and floors">
         <div><h2>Views</h2><div class="tabs-v" id="views"></div></div>
         <div id="floorsBox"><h2>Waydoors</h2><div id="floors"></div></div>
+        <div class="rail-foot"><button class="btn small" id="soundBtn" data-act="sound"></button></div>
       </nav>
       <section class="stage">
         <div class="frame mithril-frame wood">
@@ -105,8 +107,8 @@ function boot() {
       </aside>
     </div>
   </div>
-  <div id="popover"></div>`;
-  map = new InnMap($('#map'), { send, onSelect: (r) => { ui.selectedRoom = r?.id || null; renderInspector(); } });
+  <div id="popover"></div><div id="guestCard"></div><div id="eventCard"></div>`;
+  map = new InnMap($('#map'), { send, onSelect: (r) => { ui.selectedRoom = r?.id || null; renderInspector(); }, onPick: (t) => { ui.guest = t.id; renderGuest(); } });
   map.setState(S, role, playerId);
   window.__innMap = map;
   setTimeout(() => map.centerOn(map.floor), 50);
@@ -128,6 +130,14 @@ function bindGlobal() {
       case 'floor.delete': if (confirm('Delete this floor and every room on it?')) send('floor.delete', { id: map.floor }); break;
       case 'edit': map.edit = !map.edit; map.selected = null; ui.selectedRoom = null; render(true); break;
       case 'center': map.centerOn(map.floor); break;
+      case 'sound': sound.toggle(S); render(true); break;
+      case 'guest.close': ui.guest = null; renderGuest(); break;
+      case 'npc.comp': send('npc.comp', { id: d.id }); break;
+      case 'npc.out': send('npc.out', { id: d.id }); ui.guest = null; renderGuest(); break;
+      case 'event.yes': send('event.decide', { id: d.id, yes: true }); break;
+      case 'event.no': send('event.decide', { id: d.id, yes: false }); break;
+      case 'roll': send('roll', { expr: d.expr }); break;
+      case 'undo': send('undo'); break;
       case 'lamp': localStorage.setItem('ogg_light', localStorage.getItem('ogg_light') === 'off' ? 'on' : 'off'); render(true); break;
       case 'room.add': {
         const type = $('#newRoomType').value; const grand = type === 'hall';
@@ -215,7 +225,10 @@ function bindGlobal() {
   document.addEventListener('focusout', () => setTimeout(() => { if (pendingSheet) render(); }, 0));
   // Shortcuts: M map · B board · N menu · F fit · E edit (owner) · L lamplight · 1–9 floors · O open or close (owner)
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && owner()) { e.preventDefault(); send('undo'); return; }
+    if (e.key === 'Escape' && ui.guest) { ui.guest = null; renderGuest(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase(); let hit = true;
     if (k === 'm') { ui.view = 'map'; } else if (k === 'b') { ui.view = 'board'; } else if (k === 'n') { ui.view = 'menu'; }
     else if (k === 'f' && ui.view === 'map') map.centerOn(map.floor);
@@ -272,7 +285,7 @@ function render(force) {
   const t = tier();
   $('#innName').textContent = S.inn.name;
   $('#innSub').textContent = owner() ? `Kept by ${S.inn.ownerName}` : `Hosted by ${S.inn.ownerName}`;
-  $('#clock').textContent = clockText() + (S.tavern.paused ? ' ⏸' : '');
+  $('#clock').textContent = clockText() + (S.tavern.paused ? ' · paused' : '');
   $('#tierP').textContent = `${ROMAN[t.n - 1]} · ${t.name}`;
   $('#embersP').textContent = Math.floor(S.inn.bank).toLocaleString();
   $('#coinP').textContent = R.money(S.inn.coin);
@@ -287,6 +300,8 @@ function render(force) {
   const sheet = $('#sheet');
   renderLedger();
   if (ui.invite) renderInvite();
+  renderGuest(); renderEvent(); sound.update(S); map.pinned = ui.guest;
+  const sb = $('#soundBtn'); if (sb) sb.textContent = sound.on ? 'Sound: on' : 'Sound: off';
   const us = $('#updateSlot');
   if (us) {
     const u = S.update || {};
@@ -350,12 +365,18 @@ function renderLedger() {
   if (ui.drawer === 'log' && (atBottom || !sheet._seen)) { sheet.scrollTop = sheet.scrollHeight; sheet._seen = true; }
 }
 
+function undoBar() {
+  if (!owner()) return '';
+  const b = S.backups || {};
+  return `<div class="undobar"><button class="btn small" data-act="undo" ${S.undoLabel ? '' : 'disabled'} title="Ctrl+Z">${S.undoLabel ? `Undo ${esc(S.undoLabel)}` : 'Nothing to undo'}</button>
+    <span class="muted">${b.error ? 'Backups failed: ' + esc(b.error) : b.last ? `Daily backup saved ${b.last} · ${b.count} kept` : 'First backup in a moment'}</span></div>`;
+}
 function deadBanner() { return S.inn.dead ? `<div class="banner">The owner is dead. The hearth is cold.${owner() ? ' <button class="btn small" data-act="revive">They return</button>' : ''}</div>` : ''; }
 
 function innHTML() {
   const n = tierN(), t = tier(), next = R.TIERS[n];
   const items = S.items.length ? S.items.map((i) => `${esc(i.name)} (${i.mode === 'inn' ? 'Inn' : 'Occupant'} mode)`).join(', ') : 'None linked';
-  return `${deadBanner()}
+  return `${deadBanner()}${undoBar()}
   <div class="tierbadge"><div class="roman">${ROMAN[n - 1]}</div><div><b>${t.name}</b><div class="muted">${next ? `Tier ${ROMAN[n]} needs level ${next.minLevel} and ${next.minEmbers.toLocaleString()} lifetime Embers.` : 'The highest tier. Keep 25,000 lifetime Embers to hold it.'}</div></div></div>
   ${next ? `<p class="muted" style="margin-top:8px">Lifetime Embers ${Math.floor(S.inn.lifetime).toLocaleString()} / ${next.minEmbers.toLocaleString()}</p><div class="bar ember"><i style="width:${pct(S.inn.lifetime, next.minEmbers)}%"></i></div>` : ''}
   <h3>The Inn</h3>
@@ -456,13 +477,32 @@ function peopleHTML() {
   <ul class="list">${Object.values(S.players).map((p) => `<li><div class="grow"><b style="color:${p.color}">●</b> ${esc(p.name)}</div><button class="btn small" data-act="kick" data-id="${p.id}">Remove</button></li>`).join('') || '<li class="muted">Nobody has joined yet. Use Invite players.</li>'}</ul>`;
 }
 
+function activeEvents() {
+  const now = (S.clock.day - 1) * 1440 + S.clock.minute, a = (S.events?.active || []).filter((x) => x.until > now);
+  if (!a.length) return '';
+  return `<div class="tonight">${a.map((x) => `<span class="chip">${esc(x.label)} · ${Math.ceil((x.until - now) / 60)} h left</span>`).join('')}</div>`;
+}
+// Takings per day: the last 14 closed days plus today so far
+function takingsChart() {
+  const hist = (S.stats.history || []).slice(-14), days = [...hist, { day: S.clock.day, cp: S.stats.revenueToday, served: S.stats.served, today: true }];
+  const max = Math.max(100, ...days.map((d) => d.cp)), W = 330, H = 130, bw = Math.min(26, (W - 30) / days.length - 4);
+  const total = hist.reduce((a, d) => a + d.cp, 0), best = hist.reduce((b, d) => (d.cp > (b?.cp || 0) ? d : b), null);
+  const bars = days.map((d, i) => { const h = Math.max(1, (d.cp / max) * (H - 34)), x = 24 + i * ((W - 30) / days.length);
+    return `<g><title>Day ${d.day}${d.today ? ' (so far)' : ''}: ${R.money(d.cp)}, ${d.served} orders</title><rect x="${x}" y="${H - 18 - h}" width="${bw}" height="${h}" rx="2" fill="${d.today ? '#c8873a' : '#6b4426'}"/><text x="${x + bw / 2}" y="${H - 5}" font-size="10" text-anchor="middle" fill="#5a4632">${d.day}</text></g>`; }).join('');
+  return `<h3>Takings by day</h3>
+  <svg class="takings" viewBox="0 0 ${W} ${H}" role="img" aria-label="Takings per day"><line x1="20" y1="${H - 18}" x2="${W}" y2="${H - 18}" stroke="#8a6a48"/>
+    <text x="20" y="12" font-size="10" fill="#5a4632">${max >= 100 ? Math.round(max / 100) + ' gp' : R.money(max)}</text>${bars}</svg>
+  <p class="muted">${hist.length ? `Last ${hist.length} days: ${R.money(total)} taken${best ? `, best on day ${best.day} (${R.money(best.cp)})` : ''}. Orange is today so far.` : 'Bars fill in as days close. Orange is today so far.'}</p>`;
+}
 function tavernHTML() {
   const npcs = S.tokens.filter((t) => t.kind === 'npc');
   const tabs = Object.entries(S.tabs).filter(([, v]) => v > 0);
   return `<h3>Tavern floor</h3>
   <div class="row"><button class="btn ${S.tavern.open ? 'mithril' : ''}" data-act="tav.open">${S.tavern.open ? 'Flip to Closed' : 'Flip to Open'}</button><button class="btn" data-act="tav.pause">${S.tavern.paused ? 'Resume time' : 'Pause time'}</button></div>
   <p class="muted">Inn time runs ${S.tavern.speed} minute(s) per second.</p>
+  ${activeEvents()}
   <div class="row">${[1, 5, 20, 60].map((v) => `<button class="btn small ${S.tavern.speed === v && !S.tavern.paused ? 'mithril' : ''}" data-act="tav.speed" data-v="${v}">${v}×</button>`).join('')}</div>
+  ${takingsChart()}
   <h3>Where the Inn stands</h3>
   <label style="display:block">Region<select id="tavRegion">${Object.entries(REGIONS).map(([k, r]) => `<option value="${k}" ${S.tavern.region === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
   <p class="muted">${esc(REGIONS[S.tavern.region]?.note || '')}</p>
@@ -497,7 +537,9 @@ function tabHTML() {
 function logHTML() {
   const fmt = (e) => `${String(Math.floor(e.minute / 60)).padStart(2, '0')}:${String(Math.floor(e.minute % 60)).padStart(2, '0')}`;
   return `<div class="chronicle">${S.log.slice(-120).map((e) => `<div class="e ${e.kind}"><time>D${e.day} ${fmt(e)}</time>${esc(e.text)}</div>`).join('')}</div>
-  <form id="chatForm" class="row" style="margin-top:10px"><input type="text" name="text" placeholder="Say something to the table" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
+  <div class="dicebar">${[['1d20', 'd20'], ['1d12', 'd12'], ['1d10', 'd10'], ['1d8', 'd8'], ['1d6', 'd6'], ['1d4', 'd4']].map(([x, l]) => `<button class="btn small" data-act="roll" data-expr="${x}">${l}</button>`).join('')}
+    ${owner() ? `<button class="btn small ember" data-act="roll" data-expr="inn" title="d20 + Hearth Mastery">Inn check</button><button class="btn small ember" data-act="roll" data-expr="brew" title="d20 + Hearth Mastery">Brewing</button>` : ''}</div>
+  <form id="chatForm" class="row" style="margin-top:8px"><input type="text" name="text" placeholder="Say something, or /roll 2d6+3" maxlength="300"><button class="btn small" style="flex:none">Say</button></form>`;
 }
 
 // Draws the quest board as a 1200x630 picture for Discord's link preview and sends it to the Inn.
@@ -568,11 +610,45 @@ function menuHTML() {
       <button class="btn small" data-act="order" data-kind="glass" data-i="${d.rank}" ${d.rank > max ? 'disabled' : ''}>${R.money(d.glass)}</button>
       <button class="btn small" data-act="order" data-kind="bottle" data-i="${d.rank}" ${d.rank > max ? 'disabled' : ''}>${R.money(d.bottle)}</button></div>`).join('')}
     <h3>Rooms for the night</h3>
-    ${R.ROOM_RATES.map((r, i) => `<div class="dish"><span>${r.name}</span><span class="price">${R.money(r.cp)}</span><button class="btn small" data-act="order" data-kind="room" data-i="${i}">Book</button></div>`).join('')}
+    ${myRoomLine()}
+    ${R.ROOM_RATES.map((r, i) => { const free = S.rooms.filter((x) => x.type === 'guest' && (x.quality || 0) === Math.min(2, i) && !x.occupant).length;
+      return `<div class="dish ${free ? '' : 'off'}"><span>${r.name}<br><small>${free ? `${free} free tonight` : 'Full tonight'}</small></span><span class="price">${R.money(r.cp)}</span><button class="btn small" data-act="order" data-kind="room" data-i="${i}" ${free ? '' : 'disabled'}>Rent</button></div>`; }).join('')}
     <p class="sub" style="margin-top:26px;font-size:14px">Guest portraits by <a href="https://jonaspeheim.itch.io/lemurs-portraits" target="_blank" rel="noopener">Jon Aspeheim</a> and <a href="https://gatlingart.itch.io/" target="_blank" rel="noopener">GatlingArt</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to ink and resized.</p>
   </div></div>`;
 }
 
+function myRoomLine() {
+  const me = role === 'owner' ? 'owner' : playerId, r = S.rooms.find((x) => x.occupant && x.occupant.player === me);
+  if (!r) return '';
+  const h = Math.floor((r.occupant.until % 1440) / 60);
+  return `<p class="sub yours">Your room tonight: <b>${esc(r.name)}</b>, until ${String(h).padStart(2, '0')}:00.</p>`;
+}
+function renderGuest() {
+  const box = $('#guestCard'); if (!box) return;
+  const t = ui.guest && S.tokens.find((k) => k.id === ui.guest);
+  if (!t) { ui.guest = null; morph(box, ''); return; }
+  const now = (S.clock.day - 1) * 1440 + S.clock.minute, n = t.npc, pic = n?.portrait || t.image;
+  const hm = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
+  const room = S.rooms.find((r) => r.occupant && r.occupant.token === t.id);
+  const doing = !n ? '' : { arriving: 'Coming in from the road', toSeat: 'Finding a seat', seated: 'Sitting at a table', leaving: 'Heading out', toStairs: 'Going up to bed', resting: `Asleep in ${room?.name || 'a room'}` }[n.state] || '';
+  const body = n ? `<p class="muted">${esc(n.wealth)} ${esc(n.kin)} ${esc(n.job)}${n.marked ? ' · <b style="color:#b2382b">Criminal\'s Mark</b>' : ''}${n.hostile && !n.marked && owner() ? ' · <b style="color:#b2382b">means harm</b>' : ''}</p>
+    <dl class="kv"><dt>Now</dt><dd>${doing}</dd>
+    ${n.arrived != null ? `<dt>Came in</dt><dd>${hm(n.arrived)} (${Math.max(0, Math.round(now - n.arrived))} min ago)</dd>` : ''}
+    ${n.leaveAt && n.state === 'seated' ? `<dt>Leaves about</dt><dd>${hm(n.leaveAt)}</dd>` : ''}
+    <dt>Spent</dt><dd>${R.money(n.spent || 0)}${n.comped ? ' (on the house)' : ''}${owner() && n.purse ? ` of ${R.money(n.purse)}` : ''}</dd></dl>
+    ${(n.orders || []).length ? `<h4>Orders</h4><ul class="orders">${n.orders.slice().reverse().map((o) => `<li><span>${esc(o.what)}</span><span>${R.money(o.cp)}</span></li>`).join('')}</ul>` : '<p class="muted">Hasn\'t ordered yet.</p>'}
+    ${owner() ? `<div class="row"><button class="btn small" data-act="npc.comp" data-id="${t.id}" ${n.spent ? '' : 'disabled'}>On the house</button><button class="btn small danger" data-act="npc.out" data-id="${t.id}">Show the door</button></div>` : ''}`
+    : `<p class="muted">${t.kind === 'player' ? 'Player' : 'Token'}${room ? ` · staying in ${esc(room.name)}` : ''}</p>`;
+  morph(box, `<div class="popover parchment guestcard"><button class="x" data-act="guest.close" aria-label="Close">✕</button>
+    <div class="gc-head">${pic ? `<img src="${esc(pic)}" alt="">` : ''}<h3>${esc(t.name)}</h3></div>${body}</div>`);
+}
+function renderEvent() {
+  const box = $('#eventCard'); if (!box) return;
+  const e = owner() && S.events?.pending;
+  if (!e) { morph(box, ''); return; }
+  morph(box, `<div class="popover parchment eventcard"><h3>${esc(e.title)}</h3><p>${esc(e.text)}</p>
+    <div class="row"><button class="btn small ember" data-act="event.yes" data-id="${e.id}">${esc(e.yes)}</button><button class="btn small" data-act="event.no" data-id="${e.id}">${esc(e.no)}</button></div></div>`);
+}
 function renderInvite() {
   const box = $('#popover');
   if (!ui.invite || !owner()) { box.innerHTML = ''; return; }

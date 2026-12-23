@@ -1,6 +1,7 @@
 import * as R from '../public/js/rules.js';
 import { uid } from '../public/js/layout.js';
 import { REGIONS, DISTRICTS } from '../public/js/regions.js';
+import { decideEvent, gameNow } from './sim.js';
 
 const COLORS = ['#c0392b', '#2e86c1', '#28b463', '#d68910', '#8e44ad', '#16a085', '#cb4335', '#2471a3', '#b9770e', '#7d3c98'];
 
@@ -41,7 +42,7 @@ export function newPlayer(state, name) {
 // Each handler: (state, data, ctx) => error string | undefined. ctx = {role, playerId}
 const ownerOnly = new Set(['setInn', 'feed', 'buy', 'newDay', 'room.add', 'room.update', 'room.delete', 'floor.add', 'floor.rename', 'floor.delete',
   'facility.install', 'facility.remove', 'facility.furnish', 'resident.add', 'resident.remove', 'resident.host', 'item.link', 'item.mode', 'item.remove',
-  'tavern.set', 'coin.adjust', 'tab.settle', 'token.add', 'token.remove', 'revive', 'reset', 'player.kick']);
+  'tavern.set', 'coin.adjust', 'tab.settle', 'token.add', 'token.remove', 'revive', 'reset', 'player.kick', 'npc.comp', 'npc.out', 'event.decide']);
 
 export const handlers = {
   setInn(s, { field, value }) {
@@ -225,7 +226,20 @@ export const handlers = {
       if (d.rank > s.tavern.drinkMax) return `The Inn isn't serving ${d.tier} drinks right now`;
       item = { name: `${d.tier} ${kind === 'glass' ? 'mug' : 'bottle'}`, cp: kind === 'glass' ? d.glass : d.bottle };
     }
-    if (kind === 'room') item = R.ROOM_RATES[index] && { name: R.ROOM_RATES[index].name + ' (1 night)', cp: R.ROOM_RATES[index].cp };
+    let room = null;
+    if (kind === 'room') {
+      item = R.ROOM_RATES[index] && { name: R.ROOM_RATES[index].name + ' (1 night)', cp: R.ROOM_RATES[index].cp };
+      const q = Math.min(2, index | 0), who0 = ctx.role === 'owner' ? (s.inn.ownerName || 'The Owner') : s.players[ctx.playerId]?.name;
+      if (s.rooms.some((r) => r.occupant && r.occupant.player && r.occupant.player === (ctx.playerId || 'owner'))) return 'You already have a room for tonight.';
+      room = s.rooms.find((r) => r.type === 'guest' && (r.quality || 0) === q && !r.occupant);
+      if (!room) return `No ${R.ROOM_RATES[index]?.name.toLowerCase() || 'room'}s are free tonight.`;
+      const now = gameNow(s), checkout = s.clock.day * 1440 + 8 * 60 + (s.clock.minute < 8 * 60 ? -1440 : 0);
+      const tok = s.tokens.find((t) => t.owner === (ctx.playerId || 'owner'));
+      room.occupant = { name: who0, until: Math.max(checkout, now + 60), token: tok?.id || null, player: ctx.playerId || 'owner' };
+      if (tok) Object.assign(tok, { floor: room.floor, x: room.x + room.w / 2, y: room.y + room.h / 2 });
+      s.stats.nightsRented++; s.stats.nightsToday = (s.stats.nightsToday || 0) + 1;
+      log(s, `${who0} takes ${room.name} for the night. A Hearthkin carries the bags up.`, 'coin');
+    }
     if (!item) return 'Unknown item';
     qty = Math.max(1, Math.min(20, qty | 0));
     const who = ctx.role === 'owner' ? (s.inn.ownerName || 'The Owner') : s.players[ctx.playerId]?.name;
@@ -234,8 +248,32 @@ export const handlers = {
     if (ctx.playerId) s.tabs[ctx.playerId] = (s.tabs[ctx.playerId] || 0) + item.cp * qty;
     log(s, `${who} orders ${qty} × ${item.name}. A menu flickers and fades.`, 'order');
   },
+  // Guest cards (owner): a meal on the house, or shown the door
+  'npc.comp'(s, { id }) {
+    const t = s.tokens.find((k) => k.id === id && k.npc); if (!t) return 'They have already gone.';
+    const back = Math.min(t.npc.spent, s.inn.coin); s.inn.coin -= back; s.stats.revenueToday = Math.max(0, s.stats.revenueToday - back); t.npc.spent -= back; t.npc.comped = true;
+    log(s, `${t.name}'s bill is on the house (${R.money(back)} handed back). They raise a mug to the owner.`, 'coin');
+  },
+  'npc.out'(s, { id }) {
+    const t = s.tokens.find((k) => k.id === id && k.npc); if (!t) return 'They have already gone.';
+    t.npc.thrownOut = true; if (t.npc.state === 'resting') { t.npc.state = 'leaving'; const r = s.rooms.find((x) => x.occupant?.token === id); if (r) delete r.occupant; }
+    log(s, `The owner shows ${t.name} the door.`, 'npc');
+  },
+  'event.decide'(s, { id, yes }) { return decideEvent(s, id, !!yes); },
+  // Shared dice: "2d6+3", or one of the Inn's own checks with the owner's Hearth Mastery bonus
+  roll(s, { expr = '1d20', label = '' }, ctx) {
+    const who = ctx.role === 'owner' ? (s.inn.ownerName || 'The Owner') : s.players[ctx.playerId]?.name;
+    const preset = { inn: ['Inn check', 'mastery'], brew: ['Brewing check', 'mastery'], mastery: ['Hearth Mastery', 'mastery'] }[expr];
+    let n = 1, d = 20, k = 0, name = String(label).slice(0, 40);
+    if (preset) { if (ctx.role !== 'owner') return 'Only the owner rolls the Inn\u2019s checks.'; name = preset[0]; k = R.tierInfo(R.computeTier(s.inn)).mastery; }
+    else { const m = /^\s*(\d{0,2})d(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$/i.exec(String(expr)); if (!m) return 'Write a roll like 1d20+5 or 2d6.'; n = Math.max(1, Math.min(20, +(m[1] || 1))); d = Math.max(2, Math.min(100, +m[2])); k = m[3] ? +m[3].replace(/\s/g, '') : 0; }
+    const rolls = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * d)), total = rolls.reduce((a, b) => a + b, 0) + k;
+    const crit = n === 1 && d === 20 ? (rolls[0] === 20 ? ' Natural 20!' : rolls[0] === 1 ? ' Natural 1.' : '') : '';
+    log(s, `${who} rolls ${name ? name + ' ' : ''}${n}d${d}${k ? (k > 0 ? '+' : '') + k : ''}: [${rolls.join(', ')}]${k ? ` ${k > 0 ? '+' : '−'} ${Math.abs(k)}` : ''} = ${total}.${crit}`, 'roll');
+  },
   chat(s, { text }, ctx) {
     const who = ctx.role === 'owner' ? (s.inn.ownerName || 'The Owner') : s.players[ctx.playerId]?.name;
+    const m = /^\/(?:r|roll)\s+(.+)$/i.exec(String(text).trim()); if (m) return handlers.roll(s, { expr: m[1] }, ctx);
     log(s, `${who}: ${String(text).slice(0, 300)}`, 'chat');
   },
   'player.kick'(s, { id }) { delete s.players[id]; s.tokens = s.tokens.filter((t) => t.owner !== id); },

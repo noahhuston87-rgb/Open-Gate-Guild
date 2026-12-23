@@ -1,6 +1,6 @@
 {
   "name": "open-gate-guild",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Open Gate Guild: run the Hearthbound Inn with friends on a shared parchment map.",
   "type": "module",
   "main": "server/index.js",

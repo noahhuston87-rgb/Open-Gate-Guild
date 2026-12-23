@@ -163,7 +163,10 @@ wss.on('connection', (ws, req) => {
       return;
     }
     if (msg.action === 'invite.stop' && ctx.role === 'owner') { state.inviteWanted = false; scheduleSave(state); stopTunnel(); state.invite = { status: 'off', url: null }; broadcast(); return; }
+    if (msg.action === 'undo' && ctx.role === 'owner') { undoLast(); return; }
+    const snap = ctx.role === 'owner' && UNDO_LABEL[msg.action] ? JSON.stringify(state) : null;
     const out = dispatch(state, msg.action, msg.data, ctx);
+    if (snap && !out.error) { undo.push({ label: UNDO_LABEL[msg.action], json: snap, action: msg.action }); if (undo.length > 25) undo.shift(); state.undoLabel = undo[undo.length - 1].label; }
     if (out.reset) { state = freshState(); log(state, 'The Inn is rebuilt from scratch.', 'info'); }
     if (out.error) ws.send(JSON.stringify({ type: 'error', id: msg.id, error: out.error }));
     else if (msg.id) ws.send(JSON.stringify({ type: 'ok', id: msg.id, result: out.result }));
@@ -171,6 +174,42 @@ wss.on('connection', (ws, req) => {
   });
   ws.on('close', () => { clients.delete(ws); });
 });
+
+
+// ---- Undo: the owner's last 25 changes can be taken back, newest first ----
+const UNDO_LABEL = {
+  setInn: 'number change', feed: 'feeding the hearth', buy: 'upgrade bought', newDay: 'new day', 'room.add': 'room added', 'room.update': 'room change',
+  'room.delete': 'room deleted', 'floor.add': 'floor added', 'floor.rename': 'floor renamed', 'floor.delete': 'floor deleted', 'facility.install': 'facility built',
+  'facility.remove': 'facility removed', 'facility.furnish': 'furnishing', 'resident.add': 'resident added', 'resident.remove': 'resident removed', 'resident.host': 'host change',
+  'item.link': 'item fed in', 'item.mode': 'item mode', 'item.remove': 'item removed', 'coin.adjust': 'coin change', 'tab.settle': 'tab settled', 'token.add': 'token placed',
+  'token.remove': 'token removed', 'player.kick': 'player removed', 'quest.post': 'notice pinned', 'quest.remove': 'notice taken down', 'npc.comp': 'meal on the house',
+  'event.decide': 'event decision',
+};
+const KEEP_LIVE = ['players', 'invite', 'update', 'clock', 'log', 'orders', 'inviteWanted'];
+const undo = [];
+function undoLast() {
+  const u = undo.pop(); if (!u) return;
+  const old = JSON.parse(u.json), live = {};
+  for (const k of KEEP_LIVE) live[k] = state[k];
+  if (!['token.add', 'token.remove', 'player.kick', 'npc.comp', 'event.decide'].includes(u.action)) live.tokens = state.tokens;
+  state = Object.assign(old, live);
+  state.undoLabel = undo.length ? undo[undo.length - 1].label : null;
+  log(state, `The owner takes back the last change (${u.label}).`, 'info');
+  saveNow(state); broadcast();
+}
+
+// ---- Daily backups: one copy of the Inn a day in the backups folder, the last 14 kept ----
+function backup() {
+  try {
+    const dir = path.join(DATA_DIR, 'backups'); fs.mkdirSync(dir, { recursive: true });
+    const day = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), file = path.join(dir, `inn-${day}.json`);
+    if (!fs.existsSync(file)) { const copy = { ...state }; delete copy.update; delete copy.invite; fs.writeFileSync(file, JSON.stringify(copy)); }
+    const all = fs.readdirSync(dir).filter((f) => /^inn-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+    for (const f of all.slice(0, Math.max(0, all.length - 14))) fs.unlinkSync(path.join(dir, f));
+    state.backups = { count: Math.min(14, all.length), last: day, folder: dir };
+  } catch (e) { state.backups = { error: String(e.message || e) }; }
+}
+setTimeout(backup, 20000); setInterval(backup, 3600 * 1000);
 
 // Update checks: shortly after start, then every 6 hours.
 async function runCheck(manual) {

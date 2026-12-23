@@ -107,7 +107,8 @@ export class InnMap {
       const { px, py } = pos(e); const p = this.toCell(px, py); c.setPointerCapture(e.pointerId);
       // tokens first
       const tok = [...this.tokens()].reverse().find((t) => Math.hypot(this.dx(t) - p.x, this.dy(t) - p.y) < 0.55);
-      if (tok && this.canMove(tok) && !this.edit) { this.drag = { kind: 'token', t: tok, offx: p.x - this.dx(tok), offy: p.y - this.dy(tok), last: 0 }; c.classList.add('dragging'); return; }
+      if (tok && this.canMove(tok) && !this.edit) { this.drag = { kind: 'token', t: tok, offx: p.x - this.dx(tok), offy: p.y - this.dy(tok), last: 0, sx: px, sy: py, moved: false }; c.classList.add('dragging'); return; }
+      if (tok && !this.edit) { this.drag = { kind: 'pan', sx: px, sy: py, ox: this.ox, oy: this.oy, pick: tok }; c.classList.add('dragging'); return; }
       if (this.edit && this.role === 'owner') {
         const sel = this.rooms().find((r) => r.id === this.selected);
         if (sel && Math.abs(p.x - (sel.x + sel.w)) < 0.5 && Math.abs(p.y - (sel.y + sel.h)) < 0.5) { this.drag = { kind: 'resize', r: sel, ow: sel.w, oh: sel.h, sx: p.x, sy: p.y }; return; }
@@ -122,15 +123,19 @@ export class InnMap {
       this.hover = this.tokens().find((t) => Math.hypot(this.dx(t) - p.x, this.dy(t) - p.y) < 0.55) || null;
       const d = this.drag; if (!d) return;
       if (d.kind === 'pan') { this.ox = d.ox + px - d.sx; this.oy = d.oy + py - d.sy; }
+      if (d.kind === 'token' && !d.moved && Math.hypot(px - d.sx, py - d.sy) < 5) return; // a click, not a drag (yet)
       if (d.kind === 'token') {
-        d.t.x = p.x - d.offx; d.t.y = p.y - d.offy; this.disp.set(d.t.id, { x: d.t.x, y: d.t.y });
+        d.moved = true; d.t.x = p.x - d.offx; d.t.y = p.y - d.offy; this.disp.set(d.t.id, { x: d.t.x, y: d.t.y });
         const now = performance.now(); if (now - d.last > 60) { d.last = now; this.api.send('token.move', { id: d.t.id, x: d.t.x, y: d.t.y }); }
       }
       if (d.kind === 'room') { d.r.x = d.ox + p.x - d.sx; d.r.y = d.oy + p.y - d.sy; } // smooth while dragging, snaps on drop
       if (d.kind === 'resize') { d.r.w = Math.max(2, d.ow + p.x - d.sx); d.r.h = Math.max(2, d.oh + p.y - d.sy); }
     });
-    const up = () => {
+    const up = (e) => {
       const d = this.drag; this.drag = null; c.classList.remove('dragging'); if (!d) return;
+      // a click on a token (no drag) opens its card
+      const still = (d.kind === 'token' && !d.moved) || (d.pick && Math.hypot(this.ox - d.ox, this.oy - d.oy) < 5);
+      if (still) { this.api.onPick?.(d.t || d.pick); return; }
       if (d.kind === 'token') {
         const x = Math.round(d.t.x * 2) / 2, y = Math.round(d.t.y * 2) / 2;
         this.api.send('token.move', { id: d.t.id, x, y });
@@ -240,7 +245,7 @@ export class InnMap {
     g.restore();
   }
   drawCard() {
-    const t = this.hover; if (!t || t.floor !== this.floor) return;
+    const t = this.hover; if (!t || t.floor !== this.floor || t.id === this.pinned) return;
     const g = this.g, s = this.cell, pic = tokenImage(t);
     const x = Math.min(this.w - 250, this.dx(t) * s + this.ox + 20), y = Math.max(10, Math.min(this.h - 140, this.dy(t) * s + this.oy - 60));
     g.save(); g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 14; g.fillStyle = '#e8d6ac'; g.fillRect(x, y, 230, 120); g.restore();
